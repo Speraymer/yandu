@@ -45,8 +45,8 @@ export async function exportCoursePack(id,report) {
       page:positions[index],slots});
     report?.(name);
   }
-  data.turns = turns.map(({id,deck,page,time,question,answer,error,model,memory=[]}) =>
-    ({id,deck,page,time,question,answer,error,model,memory:memory.map(({deck,page,question})=>({deck,page,question}))}));
+  data.turns = turns.map(({id,deck,page,time,question,quote,answer,error,model,memory=[]}) =>
+    ({id,deck,page,time,question,quote,answer,error,model,memory:memory.map(({deck,page,question})=>({deck,page,question}))}));
   const json = new TextEncoder().encode(JSON.stringify(data));
   check(json.length <= maxManifest,'课程文字与划词记录超过数据包容量。');
   const header = new Uint8Array(headerSize);
@@ -111,8 +111,9 @@ async function unpack(file,report) {
   const turns = data.turns.map((t,packOrder)=>{
     const {id,time,model,answer,error,memory} = t;
     check(text(id) && id && !byTurn.has(id) && natural(time) && text(model) &&
+      (t.quote==null || text(t.quote)) &&
       [answer,error].every(v=>v==null || text(v)) && Array.isArray(memory));
-    const turn = {...reference(t),id:crypto.randomUUID(),project:project.id,time,model,answer,error,
+    const turn = {...reference(t),id:crypto.randomUUID(),project:project.id,time,model,quote:t.quote||null,answer,error,
       memory:memory.map(reference),packOrder};
     byTurn.set(id,turn); return turn;
   });

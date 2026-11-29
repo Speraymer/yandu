@@ -9,7 +9,7 @@ test('course pack carries every slide image, text, progress and position without
   const image=new Blob(['slide image bytes'],{type:'image/png'});
   let saved;
   globalThis.packFixture={validateLinks,
-    courseSnapshot:async()=>({project:{id:'p',name:'课程'},decks:[{id:'d',name:'讲义.pptx',time:1,texts:['第一页','第二页'],learned:[true,false]}],turns:[],pages:new Map([['d',[{image,layout:null,linksVersion:1,links:[{x:.1,y:.2,w:.3,h:.1,label:'网页',url:'https://example.com/'}]},{image,layout:null,linksVersion:1,links:[{x:.1,y:.2,w:.3,h:.1,label:'第一页',page:1}]}]]])}),
+    courseSnapshot:async()=>({project:{id:'p',name:'课程'},decks:[{id:'d',name:'讲义.pptx',time:1,texts:['第一页','第二页'],learned:[true,false]}],turns:[{id:'t',deck:'d',page:2,time:2,question:'这里是什么意思？',quote:'第二页',model:'deepseek-chat',answer:'解释',memory:[]}],pages:new Map([['d',[{image,layout:null,linksVersion:1,links:[{x:.1,y:.2,w:.3,h:.1,label:'网页',url:'https://example.com/'}]},{image,layout:null,linksVersion:1,links:[{x:.1,y:.2,w:.3,h:.1,label:'第一页',page:1}]}]]])}),
     storeCourseCopy:async(...args)=>{saved=args;},projects:async()=>[],
     loadClips:()=>[{turn:'source/d/2',role:4,page:2,offset:0,text:'第二页'}],
     saveClip:(scope,clip)=>values.set(scope,clip),localGet:k=>values.get(k),storageKey:k=>k
@@ -20,7 +20,8 @@ test('course pack carries every slide image, text, progress and position without
   const {file}=await api.exportCoursePack('p');
   const project=await api.importCoursePack(file);
   assert.equal(project.name,'课程');
-  const [,decks,,pages]=saved;
+  const [,decks,turns,pages]=saved;
+  assert.equal(turns[0].quote,'第二页');
   assert.deepEqual(decks[0].texts,['第一页','第二页']);
   assert.deepEqual(decks[0].learned,[true,false]);
   assert.equal(decks[0].name,'讲义.pptx');

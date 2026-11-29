@@ -28,6 +28,12 @@ header a:hover,.course-entry:hover {color:var(--primary);text-decoration:underli
 .course .side-head {background:var(--panel)}
 #scopeHint {display:block;color:var(--primary);overflow-wrap:anywhere;margin-bottom:8px}
 .course #composer {margin-bottom:4px}
+#sourceQuote{border-left:2px solid var(--accent-line);background:var(--tint);padding:6px 8px;margin-bottom:8px;border-radius:4px;font-size:12px}
+#sourceQuote>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#sourceQuote button{font-size:11px;color:var(--purple);padding:1px 3px}
+#sourceQuote p{margin:4px 0 0;max-height:6em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+.course .question-quote{margin:5px 0;padding:5px 8px;border-left:2px solid var(--accent-line);background:var(--tint);white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
+.course .question-quote small{display:block;margin-bottom:3px}
 .course .status {min-height:20px}
 .course .msg-role {white-space:normal}
 .course .msg-role button {font-weight:400;color:var(--muted);font-size:11px;padding:0;text-align:left}

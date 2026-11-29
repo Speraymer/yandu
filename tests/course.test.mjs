@@ -17,6 +17,8 @@ test('the same slide number in different courses keeps its own material, history
   const turn = {project:'a',deck:'two',name:'实验',page:3,question:'上一题',answer:'上一答'};
   assert.deepEqual(courseHistory([turn,{...turn,project:'b',answer:'其他课程回复'}],'a','two',3),
     [{role:'user',content:'当时正在读《实验》第 3 页。\n上一题'},{role:'assistant',content:'上一答'}]);
+  assert.match(courseHistory([{...turn,quote:'选中的课件原文'}],'a','two',3)[0].content,
+    /选中的本页原文：\n选中的课件原文\n上一题/);
 });
 
 test('the vision request attaches the pinned page, text requests stay text-only', async t => {

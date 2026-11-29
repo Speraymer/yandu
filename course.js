@@ -2,7 +2,7 @@ import {slideLinkLayer} from './course-links.js';
 import {displayCourseFigures,organizeCourseFigures,describeSlide} from './course-note-figures.js';
 import {bindOrganizer} from './note-organizer.js?v=7';
 import {onFileDrop} from './file-drop.js';
-import {enableClipSelection,renderClips,saveClip} from './note-clips.js?v=4';
+import {enableClipSelection,renderClips,saveClip} from './note-clips.js?v=5';
 import {slideTextLayer} from './slide-text.js';
 import './pane-divider.js';
 import {localGet, localSet} from './reader-storage.js';
@@ -38,6 +38,13 @@ let view = 0, projectVersion = 0, currentImage, importing = false;
 const pending = new Map();
 const drafts = new Map();
 const chatKey = () => deck ? deck.id + '/' + page : '';
+let sourceQuote = null;
+function clearSourceQuote(){
+  sourceQuote = null;
+  $('sourceQuote').hidden = true;
+  $('sourceQuoteText').textContent = '';
+}
+$('clearSourceQuote').onclick = clearSourceQuote;
 $('question').oninput = () => {
   if ($('question').value) drafts.set(chatKey(),$('question').value);
   else drafts.delete(chatKey());
@@ -118,6 +125,7 @@ async function showPage(n) {
   const token = ++view;
   if (!deck) { clearImage(); sync(); return; }
   page = Math.max(1, Math.min(deck.texts.length, Math.floor(Number(n)) || 1));
+  if (sourceQuote && (sourceQuote.project !== project.id || sourceQuote.deck !== deck.id || sourceQuote.page !== page)) clearSourceQuote();
   clearImage(); $('question').value = drafts.get(chatKey()) || ''; drawChat(); sync();
   const stored = await slideImage(deck.id, page);
   if (token !== view) return;
@@ -131,9 +139,9 @@ async function showPage(n) {
   drawSource(stored.layout);
   const pageLinks=stored.links || [];drawLinks(pageLinks);
   $('linkBar').hidden=!pageLinks.length;
-  $('linkHint').textContent='本页 '+pageLinks.length+' 处链接，轻点虚线框打开网页或跳页，拖动文字可划词。';
+  $('linkHint').textContent='本页 '+pageLinks.length+' 处链接，轻点虚线框打开网页或跳页，拖动文字可划词提问或写入笔记。';
   $('repairBar').hidden=stored.linksVersion===1 && !(stored instanceof Blob);
-  $('slide').title=stored.layout?.runs.length?'拖选画面中的文字可写入笔记':'';
+  $('slide').title=stored.layout?.runs.length?'拖选画面中的文字可引用提问或写入笔记':'';
   $('plainSource').hidden=false;
   $('plainBody').textContent=deck.texts[page-1] || '本页没有可提取的文字。';
   localSet('course.page.'+deck.id,String(page));
@@ -149,6 +157,7 @@ function openDeck(id, n) {
 async function selectProject(id) {
   const token = ++projectVersion;
   project = projectList.find(p => p.id === id);
+  clearSourceQuote();
   decks = []; turns = []; deck = undefined; ++view;
   clearImage(); activity(''); $('question').value = ''; drawChat(); sync();
   if (!project) return;
@@ -327,7 +336,7 @@ function drawChat() {
   if (!thread.length) {
     const w = node('section','');
     w.id = 'welcome';
-    w.append(node('h1','本页问答'),node('p','直接问这一页的概念、图或公式，也可以指定想比较的课件。'));
+    w.append(node('h1','本页问答'),node('p','直接提问，或拖选课件原文后点「引用到提问」。也可以指定想比较的课件。'));
     log.append(w); return;
   }
   for (const t of thread) {
@@ -336,7 +345,14 @@ function drawChat() {
     source.title = '返回提问时的课件页';
     source.onclick = () => { if (matchMedia('(max-width:740px)').matches) $('side').hidden = true; openDeck(t.deck,t.page).catch(problem); };
     user.dataset.turnId=t.id;
-    role.append(source); user.append(role,node('div',t.question,'msg-body')); log.append(user);
+    role.append(source);
+    user.append(role);
+    if(t.quote){
+      const excerpt=node('blockquote','','question-quote');
+      excerpt.append(node('small','引用本页原文'),document.createTextNode(t.quote));
+      user.append(excerpt);
+    }
+    user.append(node('div',t.question,'msg-body')); log.append(user);
     const reply = node('article','','msg assistant'), body = node('div','','msg-body');
     if(t.answer) reply.dataset.turnId=t.id;
     formatMessage(body,t.answer || t.error || (pending.get(chatKey()) === t.id ? '正在回答…' : '本次提问未收到完整回复。'),() => null);
@@ -405,6 +421,13 @@ enableClipSelection(article=>{
 },()=>activity('已写入课程笔记。'),activity,body=>{
   if (!currentImage || !body.closest('#reading') || (body.id==='plainBody' && !deck.texts[page-1].trim()))return;
   return {scope:'course:'+project.id,clip:{turn:'source/'+deck.id+'/'+page,time:0,order:deck.time,book:deck.name,page,role:2}};
+},clip=>{
+  if(!project || !deck || !currentImage || clip.turn!=='source/'+deck.id+'/'+page)return;
+  sourceQuote={project:project.id,deck:deck.id,page,text:clip.text};
+  $('sourceQuoteText').textContent=clip.text;
+  $('sourceQuote').hidden=false;
+  $('side').hidden=false;
+  $('question').focus();
 });
 
 const keyLoad = restoreKeys().catch(() => activity('已保存的密钥读取失败，可在 AI 设置中填写。'));
@@ -455,8 +478,9 @@ action('composer','submit', async e => {
   if (!question || !project || !deck || !currentImage || pending.has(chatKey())) return;
   if (!hasKey(provider)) { await settings(); return; }
   const owner = project, id = owner.id, service = provider, image = withImage() ? currentImage.blob : null;
+  const quote = sourceQuote?.project===id && sourceQuote.deck===deck.id && sourceQuote.page===page ? sourceQuote.text : null;
   const turn = {id:crypto.randomUUID(), project:id, deck:deck.id, name:deck.name, page, question,
-    time:Date.now(), model:modelFor(service)};
+    quote,time:Date.now(), model:modelFor(service)};
   const key = chatKey();
   pending.set(key,turn.id); sync();
   try {
@@ -470,10 +494,16 @@ action('composer','submit', async e => {
     await saveTurn(turn);
     if (drafts.get(key)?.trim() === question) drafts.delete(key);
     if (project?.id === id) {
-      turns = [...turns.filter(t => t.id !== turn.id),turn]; if (chatKey() === key && $('question').value.trim() === question) $('question').value = ''; drawChat();
+      turns = [...turns.filter(t => t.id !== turn.id),turn];
+      if (chatKey() === key && $('question').value.trim() === question) {
+        $('question').value = '';
+        if(sourceQuote?.text===quote)clearSourceQuote();
+      }
+      drawChat();
     }
     try {
-      const result = await complete({course:true, provider:service, model:turn.model, question,
+      const prompt=quote?'选中的本页原文：\n'+quote+'\n\n问题：'+question:question;
+      const result = await complete({course:true, provider:service, model:turn.model, question:prompt,
         context, history:courseHistory(history,id,turn.deck,turn.page), image:image ? await dataUrl(image) : null});
       turn.answer = result.answer;
     } catch(err) { turn.error = err.message; }

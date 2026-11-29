@@ -89,7 +89,8 @@ export function recallTurns(turns, current, slideText) {
 
 export function courseHistory(turns, projectId, deckId, page) {
   return pageTurns(turns,projectId,deckId,page).filter(t => t.answer).slice(-4).flatMap(t => [
-    {role:'user',content:'当时正在读《' + t.name + '》第 ' + t.page + ' 页。\n' + t.question},
+    {role:'user',content:'当时正在读《' + t.name + '》第 ' + t.page + ' 页。\n' +
+      (t.quote?'选中的本页原文：\n'+t.quote+'\n':'')+t.question},
     {role:'assistant',content:t.answer.slice(0,4000)}
   ]);
 }
