@@ -1,0 +1,6 @@
+.voice-button{position:relative;width:32px;height:32px;flex:none;border:1px solid var(--line);background:var(--page);border-radius:8px;padding:6px}
+.voice-button img{width:18px;height:18px;opacity:.8}
+.voice-button[aria-pressed="true"]{border-color:var(--purple);background:var(--tint)}
+.voice-button[aria-pressed="true"]::after{content:"";position:absolute;width:6px;height:6px;margin:21px 0 0 21px;border-radius:50%;background:#c83737}
+.voice-status{display:block;color:var(--muted);font-size:11px;line-height:1.4;padding-top:4px}
+.float-form{flex-wrap:wrap}.float-form textarea{width:auto;flex:1}.float-form .voice-status{flex-basis:100%;padding-top:0}

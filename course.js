@@ -11,9 +11,11 @@ import {exportCoursePack,importCoursePack} from './course-pack.js?v=5';
 import {courseContext, courseHistory, pageTurns, recallTurns} from './course-context.js?v=4';
 import {readSlides} from './course-import.js?v=3';
 import {formatMessage} from './answer.js?v=6';
+import {addVoiceInput} from './voice-input.js?v=1';
 import {supportsCourseImage, defaultModel, restoreKeys, configureKey, forgetKey, hasKey, remembersKey, complete} from './model-api.js?v=15';
 
 const $ = id => document.getElementById(id);
+addVoiceInput($('question'), $('send'));
 function node(tag, text, cls) {
   const el = document.createElement(tag);
   el.textContent = text;

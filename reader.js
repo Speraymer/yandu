@@ -12,10 +12,12 @@ import {shelf,loadFile,rememberBook,loadSaved,savePage,saveTurn,mergeBook} from 
 import {makeReadingPack,readReadingPack} from './reading-pack.js?v=3';
 import {contents} from './contents.js';
 import {classifyLayout,translatedBlocks} from './translation-layout.js';
+import {addVoiceInput} from './voice-input.js?v=1';
 import {getDocument, GlobalWorkerOptions, TextLayer} from './pdfjs/pdf.min.mjs';
 const asset = path => new URL(path, import.meta.url).href;
 GlobalWorkerOptions.workerSrc = asset('./pdfjs/pdf.worker.min.mjs');
 const $ = id => document.getElementById(id);
+addVoiceInput($('question'), $('send'));
 const el = (tag, cls, value) => {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -846,7 +848,7 @@ function refreshAnchors(){
     else CSS.highlights.delete('answer-origin');
   }
 }
-function closeThread(f){threads.delete(f);scheduleAnchors();f.resize.disconnect();f.box.remove();f.line.remove();for(const p of f.marks)p.mark.remove();}
+function closeThread(f){f.voice?.stop();threads.delete(f);scheduleAnchors();f.resize.disconnect();f.box.remove();f.line.remove();for(const p of f.marks)p.mark.remove();}
 function resetStudy(){job=null;draft=null;clearHover();$('selectionTools').hidden=true;for(const f of [...threads])closeThread(f);}
 $('reading').addEventListener('scroll',()=>{$('selectionTools').hidden=true;scheduleAnchors();},{passive:true});
 for(const area of [$('messages'),$('floatLayer')])area.addEventListener('scroll',()=>{
@@ -865,13 +867,14 @@ function openThread(quote,id=crypto.randomUUID(),turns=[]){
   const form=el('form','float-form'),input=el('textarea'),send=el('button','primary','发送');
   input.placeholder='围绕这段话追问…';input.setAttribute('aria-label','临时问题');input.rows=2;input.maxLength=6000;
   form.append(input,send);controls.append(expand,close);head.append(title,controls);const extra=el('div','extra-quote');extra.hidden=true;
+  const voice=addVoiceInput(input,send);
   excerpt.hidden=turns.some(t=>t.answer);
   box.append(head,excerpt,jump,log,extra,form);$('floatLayer').append(box);
   
   const sizeHint=el('span','size-hint','拖动右下角调整大小');box.append(sizeHint);
   const line=document.createElementNS('http://www.w3.org/2000/svg','line');$('leaders').append(line);
   const marks=(quote.boxes||[]).map(p=>{const mark=el('i','quote-mark');Object.assign(mark.style,{left:p.x*100+'%',top:p.y*100+'%',width:p.w*100+'%',height:p.h*100+'%'});return {mark,n:p.n};});
-  const f={id,box,quote,line,marks,jump,previous:recentMessages(turns),resize:new ResizeObserver(scheduleAnchors)};threads.add(f);f.resize.observe(box);
+  const f={id,box,quote,line,marks,jump,voice,previous:recentMessages(turns),resize:new ResizeObserver(scheduleAnchors)};threads.add(f);f.resize.observe(box);
   f.attach=value=>{
     f.replyQuote=value;extra.replaceChildren();extra.hidden=!value;
     if(value){
