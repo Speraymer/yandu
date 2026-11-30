@@ -13,6 +13,7 @@ import {makeReadingPack,readReadingPack} from './reading-pack.js?v=3';
 import {contents} from './contents.js';
 import {classifyLayout,translatedBlocks} from './translation-layout.js';
 import {addVoiceInput} from './voice-input.js?v=1';
+import {accountReady,canSyncProgress,loadProgress,saveProgress} from './account.js';
 import {getDocument, GlobalWorkerOptions, TextLayer} from './pdfjs/pdf.min.mjs';
 const asset = path => new URL(path, import.meta.url).href;
 GlobalWorkerOptions.workerSrc = asset('./pdfjs/pdf.worker.min.mjs');
@@ -174,7 +175,9 @@ $('reading').addEventListener('scroll', () => {
   const visiblePage=atEnd || next<0 ? rows.length : next+1;
   if(paperId){
     localSet('reader.page.'+paperId,String(visiblePage));
-    localSet('reader.position.'+paperId,visiblePage+' '+pagePosition(visiblePage));
+    const fraction=pagePosition(visiblePage);
+    localSet('reader.position.'+paperId,visiblePage+' '+fraction);
+    saveProgress('paper',paperId,{page:visiblePage,position:fraction});
   }
   pageNo=visiblePage;
   if(document.activeElement!==$('page')) $('page').value=pageNo;
@@ -259,6 +262,16 @@ async function openPDF(file,name,knownId,progress) {
     if(serial!==loadSerial){if(progress)throw Error('已切换论文，请重新导入。');await next.loadingTask.destroy();return;}
     if(progress)applyReadingProgress(progress,next.fingerprints[0]);
     observer?.disconnect(); const previous=doc; versions++; rows.forEach(e=>{e.visible=false;e.task?.cancel();e.layerTask?.cancel()});
+    const remoteProgress=await loadProgress('paper',id);
+    if (serial!==loadSerial) { await next.loadingTask.destroy();return; }
+    if (remoteProgress && remoteProgress.page<=pages.length) {
+      localSet('reader.page.'+id,String(remoteProgress.page));
+      localSet('reader.position.'+id,remoteProgress.page+' '+remoteProgress.position);
+    } else if (remoteProgress===null) {
+      const savedPage=Number(localGet('reader.page.'+id))||1;
+      const savedFraction=Number((localGet('reader.position.'+id)||'').split(' ')[1])||0;
+      if (savedPage>1 || savedFraction>0) saveProgress('paper',id,{page:savedPage,position:Math.min(1,Math.max(0,savedFraction))});
+    }
     resetStudy(); doc=next;currentFile=file;paperId=id;paperTurns=turns.sort((a,b)=>a.time-b.time);tocPromise=null;
     setPaperControls(true);
     localSet('reader.lastPaper',id);
@@ -983,5 +996,17 @@ function setPaperControls(ready){
   if(ready)$('emptyShelf').hidden=true;
 }
 $('firstOpen').onclick=()=>$('file').click();
-startup();
+async function syncExistingBooks() {
+  await accountReady;
+  if (!canSyncProgress()) return;
+  for (const book of await shelf()) {
+    const remote=await loadProgress('paper',book.id);
+    if (remote!==null) continue;
+    const savedPage=Number(localGet('reader.page.'+book.id))||1;
+    const savedFraction=Number((localGet('reader.position.'+book.id)||'').split(' ')[1])||0;
+    if (savedPage>1 || savedFraction>0) saveProgress('paper',book.id,
+      {page:savedPage,position:Math.min(1,Math.max(0,savedFraction))});
+  }
+}
+startup().then(syncExistingBooks).catch(()=>{});
 

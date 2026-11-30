@@ -129,3 +129,20 @@ export async function setLearned(id, page, value, automatic = false) {
   });
   return learned;
 }
+
+export async function replaceDeckProgress(id, progress) {
+  let updated;
+  await access('decks','readwrite',tx => {
+    const store=tx.objectStore('decks'),get=store.get(id);
+    get.onsuccess=()=>{
+      const deck=get.result;
+      if (!deck || progress.learned.length!==deck.texts.length ||
+          progress.manualUnread.length!==deck.texts.length) return;
+      deck.learned=[...progress.learned];
+      deck.manualUnread=[...progress.manualUnread];
+      updated=deck;
+      store.put(deck);
+    };
+  });
+  return updated;
+}

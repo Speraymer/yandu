@@ -1,0 +1,14 @@
+#accountButton {white-space:nowrap;max-width:185px;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:740px){#accountButton{max-width:125px}}
+.account-dialog {width:min(420px,calc(100vw - 30px));max-height:min(620px,90vh);padding:22px;border:1px solid var(--line);border-radius:12px;background:var(--panel,#fff);color:var(--ink,#222)}
+.account-dialog::backdrop {background:rgba(0,0,0,.45)}
+.account-dialog .dialog-head {display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.account-dialog .dialog-head h2 {margin:0;font-size:20px}
+.account-dialog p {line-height:1.6}
+.account-dialog .account-tabs {display:flex;gap:8px;margin:18px 0}
+.account-dialog .account-tabs button[aria-pressed="true"] {font-weight:700;border-bottom:2px solid currentColor}
+.account-dialog #accountForm {display:grid;gap:14px}
+.account-dialog #accountForm label {display:grid;gap:6px}
+.account-dialog #accountForm input {width:100%;box-sizing:border-box;padding:10px;border:1px solid var(--line);border-radius:7px;background:var(--panel,#fff);color:inherit}
+.account-dialog #accountSubmit {justify-self:start}
+.account-dialog #accountMessage {min-height:1.5em}
