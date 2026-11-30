@@ -271,7 +271,7 @@ async function openPDF(file,name,knownId,progress) {
     } else if (remoteProgress===null) {
       const savedPage=Number(localGet('reader.page.'+id))||1;
       const savedFraction=Number((localGet('reader.position.'+id)||'').split(' ')[1])||0;
-      if (savedPage>1 || savedFraction>0) saveProgress('paper',id,{page:savedPage,position:Math.min(1,Math.max(0,savedFraction))});
+      saveProgress('paper',id,{page:savedPage,position:Math.min(1,Math.max(0,savedFraction))});
     }
     resetStudy(); doc=next;currentFile=file;paperId=id;paperTurns=turns.sort((a,b)=>a.time-b.time);tocPromise=null;
     setPaperControls(true);
@@ -1014,7 +1014,7 @@ async function syncExistingBooks() {
     if (remote!==null) continue;
     const savedPage=Number(localGet('reader.page.'+book.id))||1;
     const savedFraction=Number((localGet('reader.position.'+book.id)||'').split(' ')[1])||0;
-    if (savedPage>1 || savedFraction>0) saveProgress('paper',book.id,
+    saveProgress('paper',book.id,
       {page:savedPage,position:Math.min(1,Math.max(0,savedFraction))});
   }
 }

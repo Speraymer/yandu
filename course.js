@@ -188,7 +188,7 @@ async function openDeck(id, n) {
       updateDeckOptions();
     } else if (remote===null) {
       const savedPage=Number(localGet('course.page.'+selected.id))||1;
-      if (savedPage>1 || selected.learned.some(Boolean)) queueDeckProgress(selected,savedPage).catch(problem);
+      queueDeckProgress(selected,savedPage).catch(problem);
     }
   }
   const result=await showPage(n ?? (deck && localGet('course.page.'+deck.id)),false);
@@ -573,7 +573,7 @@ async function syncExistingDecks() {
       const remote=await loadProgress('course',key);
       if (remote!==null) continue;
       const savedPage=Number(localGet('course.page.'+item.id))||1;
-      if (savedPage>1 || item.learned.some(Boolean)) queueDeckProgress(item,savedPage);
+      await queueDeckProgress(item,savedPage);
     }
   }
 }

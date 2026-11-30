@@ -27,7 +27,7 @@ const $ = id => dialog.querySelector('#'+id);
 let action = 'login';
 
 function showAccount() {
-  button.textContent = account ? account.username + (account.canSync ? (hasPending() ? ' 待同步' : ' 云端进度') : ' 本机进度') : '登录';
+  button.textContent = account ? account.username + (account.canSync ? (hasPending() ? ' 待同步' : ' 可同步进度') : ' 本机进度') : '登录';
   $('accountForms').hidden = !!account;
   $('accountLogout').hidden = !account;
   $('accountState').textContent = !account
