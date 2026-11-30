@@ -4,7 +4,8 @@ import {enableClipSelection,renderClips,loadClips,saveClip} from './note-clips.j
 import './pane-divider.js';
 import {recallTurns} from './course-context.js?v=4';
 import {localGet,localSet} from './reader-storage.js';
-import {segmentsFor, bindParts, validatedPairs} from './alignment.js';
+import {segmentsFor, bindParts} from './alignment.js?v=2';
+import {translateBatch} from './translation.js';
 import {defaultModel, configureKey, complete, hasKey, remembersKey, restoreKeys, forgetKey} from './model-api.js?v=15';
 import {selectedAnswer,answerRange,visibleAnswerPoint} from './answer-quotes.js?v=6';
 import {formatMessage} from './answer.js?v=6';
@@ -667,7 +668,7 @@ function updateTranslationAction(){
   const done=rows.filter(e=>e.done).length;
   const started=rows.some(e=>e.zh?.length||e.issue||e.done);
   $('translate').textContent=job?(job.stop?'正在暂停…':'暂停翻译 '+done+'/'+rows.length):done===rows.length&&done?'全文已译':started?'继续翻译 '+done+'/'+rows.length:'一键翻译全文';
-  $('translate').title='从当前页开始翻译全文。模型按请求计费，暂停后会保留已完成的译文。';
+  $('translate').title='从当前页开始翻译全文。缺失片段会自动补译，单批最多补译 3 次。模型按请求计费，暂停后保留已完成的译文。';
   $('translationView').hidden=!translationOpen&&!rows.some(e=>e.zh?.length||e.done);
   $('translationView').textContent=translationOpen?'收起译文':'展开译文';
 }
@@ -700,7 +701,7 @@ async function translateAll(){
   if(rows.every(e=>e.done)){viewTranslations(!translationOpen);return;}
   await keyLoad;
   if(!hasKey(provider)){settings();return;}
-  const task={stop:false,provider,model:modelFor(provider)},start=pageNo-1;
+  const task={stop:false,provider,model:modelFor(provider)},start=pageNo-1,unfinished=[];
   job=task;viewTranslations(true);
   const order=rows.slice(start).concat(rows.slice(0,start));
   try{
@@ -710,26 +711,35 @@ async function translateAll(){
       task.page=e.n;e.issue='';renderTranslation(e);
       const content=await getText(e),segs=segmentsFor(e,content);e.zh||=[];e.layoutHints||=[];
       e.sourceLayout||=classifyLayout(e.n,segs,content.items);
-      while(e.zh.length<segs.length && job===task&&!task.stop){
+      try{while(e.zh.length<segs.length && job===task&&!task.stop){
         let size=0;const chunk=[];
         for(const seg of segs.slice(e.zh.length)){
-          if(chunk.length&&(chunk.length>=48||size+seg.text.length>5500))break;
+          if(chunk.length&&(chunk.length>=16||size+seg.text.length>2400))break;
           chunk.push({id:seg.id,text:seg.text,layout:e.sourceLayout[seg.id-1].kind});size+=seg.text.length;
         }
-        const result=await complete({provider:task.provider,model:task.model,history:[],
-          question:'按上下文逐项翻译 JSON 数组中的学术论文，输出纯 JSON 数组。每项返回 id、zh、kind、paragraph。每个 id 恰好一次。zh 为完整中文译文，不加 Markdown 或概括，保留术语、数字、公式和编号。辨认跨片段断句，图号前缀不用重复。kind 根据文章内容选择 title/author/affiliation/heading/abstract/body/caption/label/table/formula/list/reference，layout 是排版线索。paragraph 为布尔值，只有新自然段的第一句为 true。同一段的后续句为 false。表格仅在原行列明确时用换行分行、制表符分列，保留表头和单位；不要猜测单元格。混合章节标题与正文时在标题后换行。无需输出其他说明。',
-          context:'[第'+e.n+'页]\n'+JSON.stringify(chunk)});
-        const hints=[],translated=validatedPairs(result.answer,chunk,hints);
-        while(e.layoutHints.length<e.zh.length)e.layoutHints.push(null);
-        e.layoutHints.push(...hints);e.zh.push(...translated);e.done=e.zh.length===segs.length;
-        if(job===task)renderTranslation(e);
-        await persistTranslation(e);
+        await translateBatch(chunk,{
+          shouldStop:()=>job!==task || task.stop,
+          onRepair:()=>{e.issue='正在补译缺失片段…';if(job===task)renderTranslation(e);},
+          request:batch=>complete({provider:task.provider,model:task.model,history:[],
+          question:'按上下文逐项翻译 JSON 数组中的学术论文，输出纯 JSON 数组。每项返回 id、zh、kind、paragraph。每个 id 恰好一次。zh 必须为非空字符串。无需翻译的公式、符号和编号也要在 zh 原样保留，不得遗漏。zh 为完整中文译文，不加 Markdown 或概括，保留术语、数字、公式和编号。辨认跨片段断句，图号前缀不用重复。kind 根据文章内容选择 title/author/affiliation/heading/abstract/body/caption/label/table/formula/list/reference，layout 是排版线索。paragraph 为布尔值，只有新自然段的第一句为 true。同一段的后续句为 false。表格仅在原行列明确时用换行分行、制表符分列，保留表头和单位；不要猜测单元格。混合章节标题与正文时在标题后换行。无需输出其他说明。',
+          context:'[第'+e.n+'页]\n'+JSON.stringify(batch)}),
+          onProgress:async(translated,hints)=>{
+            while(e.layoutHints.length<e.zh.length)e.layoutHints.push(null);
+            e.layoutHints.push(...hints);e.zh.push(...translated);e.done=e.zh.length===segs.length;e.issue='';
+            if(job===task)renderTranslation(e);
+            await persistTranslation(e);
+          }
+        });
+      }}catch(err){
+        if(err.name!=='TranslationFormatError')throw err;
+        e.issue=err.message;unfinished.push(e.n);
       }
       if(job!==task)return;
       if(e.zh.length===segs.length)e.done=true;
       await persistTranslation(e);
       renderTranslation(e);updateTranslationAction();
     }
+    if(job===task && !task.stop && unfinished.length)notice('第 '+unfinished.join('、')+' 页仍有片段未完成；其他页面已继续处理，点击继续翻译可补全。');
   }catch(err){if(job===task){const e=rows[task.page-1];e.issue=err.message;renderTranslation(e);notice('翻译停在第 '+task.page+' 页：'+err.message);}}
   finally{if(job===task){job=null;rows.forEach(renderTranslation);updateTranslationAction();}}
 }
