@@ -6,7 +6,8 @@ import {enableClipSelection,renderClips,saveClip} from './note-clips.js?v=5';
 import {slideTextLayer} from './slide-text.js';
 import './pane-divider.js';
 import {localGet, localSet} from './reader-storage.js';
-import {projects, newProject, projectRecords, addDeck, restoreSlideSelection, slideImage, setLearned, saveTurn} from './course-store.js?v=7';
+import {projects, newProject, projectRecords, addDeck, restoreSlideSelection, slideImage, setLearned, replaceDeckProgress, saveTurn} from './course-store.js?v=8';
+import {accountReady,canSyncProgress,loadProgress,saveProgress} from './account.js';
 import {exportCoursePack,importCoursePack} from './course-pack.js?v=5';
 import {courseContext, courseHistory, pageTurns, recallTurns} from './course-context.js?v=4';
 import {readSlides} from './course-import.js?v=3';
@@ -34,6 +35,22 @@ function action(id, event, fn) {
   $(id).addEventListener(event, e => Promise.resolve(fn(e)).catch(problem));
 }
 let projectList = [], project, decks = [], deck, turns = [], page = 1;
+const progressIds=new Map();
+async function progressId(item, owner) {
+  if (!item || !owner) return null;
+  if (!progressIds.has(item.id)) {
+    const source=JSON.stringify([owner.name,item.name,item.texts]);
+    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(source));
+    progressIds.set(item.id,[...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,'0')).join(''));
+  }
+  return progressIds.get(item.id);
+}
+async function queueDeckProgress(item,currentPage) {
+  const owner=projectList.find(p=>p.id===item.project);
+  const id=await progressId(item,owner);
+  if (id) saveProgress('course',id,{page:currentPage,
+    learned:item.learned.map(Boolean),manualUnread:item.learned.map((_,i)=>!!item.manualUnread?.[i])});
+}
 let view = 0, projectVersion = 0, currentImage, importing = false;
 const pending = new Map();
 const drafts = new Map();
@@ -112,6 +129,7 @@ function clearImage() {
     const old = currentImage;
     setLearned(old.deck.id,old.page,true,true).then(flags => {
       old.deck.learned = flags;
+      queueDeckProgress(old.deck,old.page).catch(problem);
       if (deck === old.deck) { updateDeckOptions(); sync(); }
     }).catch(problem);
   }
@@ -121,7 +139,7 @@ function clearImage() {
   $('slide').hidden = true;
   $('slide').removeAttribute('src');
 }
-async function showPage(n) {
+async function showPage(n,recordChange=true) {
   const token = ++view;
   if (!deck) { clearImage(); sync(); return; }
   page = Math.max(1, Math.min(deck.texts.length, Math.floor(Number(n)) || 1));
@@ -145,14 +163,37 @@ async function showPage(n) {
   $('plainSource').hidden=false;
   $('plainBody').textContent=deck.texts[page-1] || '本页没有可提取的文字。';
   localSet('course.page.'+deck.id,String(page));
+  if (recordChange) queueDeckProgress(deck,page).catch(problem);
   sync();
 }
-function openDeck(id, n) {
+async function openDeck(id, n) {
   deck = decks.find(d => d.id === id) || decks[0];
+  const selected=deck, owner=project;
   updateDeckOptions();
   $('deckMenu').open = false;
-  if (deck) localSet('course.deck.'+project.id,deck.id);
-  return showPage(n ?? (deck && localGet('course.page.'+deck.id)));
+  if (selected) {
+    localSet('course.deck.'+owner.id,selected.id);
+    const key=await progressId(selected,owner);
+    const remote=await loadProgress('course',key);
+    if (deck!==selected || project!==owner) return;
+    if (remote && remote.learned.length===selected.texts.length) {
+      const restored=await replaceDeckProgress(selected.id,remote);
+      if (deck!==selected || project!==owner) return;
+      if (restored) {
+        const index=decks.findIndex(item=>item.id===selected.id);
+        if (index>=0) decks[index]=restored;
+        deck=restored;
+      }
+      localSet('course.page.'+selected.id,String(remote.page));
+      updateDeckOptions();
+    } else if (remote===null) {
+      const savedPage=Number(localGet('course.page.'+selected.id))||1;
+      if (savedPage>1 || selected.learned.some(Boolean)) queueDeckProgress(selected,savedPage).catch(problem);
+    }
+  }
+  const result=await showPage(n ?? (deck && localGet('course.page.'+deck.id)),false);
+  if (n != null && deck) queueDeckProgress(deck,page).catch(problem);
+  return result;
 }
 async function selectProject(id) {
   const token = ++projectVersion;
@@ -259,6 +300,9 @@ async function mark(n,value) {
   if (!deck) return;
   const item = deck;
   item.learned = await setLearned(item.id,n,value);
+  if (n===null) item.manualUnread=item.learned.map(()=>!value);
+  else { item.manualUnread ??=[];item.manualUnread[n-1]=!value; }
+  queueDeckProgress(item,page).catch(problem);
   if (item.project === project?.id) { updateDeckOptions(); sync(); }
   $('deckMenu').open = false;
 }
@@ -520,4 +564,19 @@ function adapt() { $('side').hidden = mobile.matches; }
 mobile.addEventListener('change',adapt); adapt();
 $('openChat').onclick = () => { $('side').hidden = false; $('question').focus(); };
 $('closeChat').onclick = () => $('side').hidden = true;
-Promise.all([keyLoad,refreshProjects(localGet('course.activeProject'))]).then(sync).catch(problem);
+async function syncExistingDecks() {
+  await accountReady;
+  if (!canSyncProgress()) return;
+  for (const owner of projectList) {
+    for (const item of await projectRecords('decks',owner.id)) {
+      const key=await progressId(item,owner);
+      const remote=await loadProgress('course',key);
+      if (remote!==null) continue;
+      const savedPage=Number(localGet('course.page.'+item.id))||1;
+      if (savedPage>1 || item.learned.some(Boolean)) queueDeckProgress(item,savedPage);
+    }
+  }
+}
+Promise.all([keyLoad,refreshProjects(localGet('course.activeProject'))]).then(()=>{
+  sync();syncExistingDecks().catch(problem);
+}).catch(problem);

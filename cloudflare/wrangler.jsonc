@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json.schemastore.org/wrangler.json",
+  "name": "yandu-progress-api",
+  "main": "./worker.js",
+  "compatibility_date": "2026-11-30",
+  "workers_dev": true,
+  "vars": {
+    "ALLOWED_ORIGIN": "https://speraymer.github.io"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "yandu-progress",
+      "database_id": "9e0aac72-da0d-4794-9eca-8ecdfc41aa7f"
+    }
+  ]
+}
