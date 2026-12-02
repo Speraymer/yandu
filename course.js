@@ -7,7 +7,7 @@ import {slideTextLayer} from './slide-text.js';
 import './pane-divider.js';
 import {localGet, localSet} from './reader-storage.js';
 import {projects, newProject, projectRecords, addDeck, restoreSlideSelection, slideImage, setLearned, replaceDeckProgress, saveTurn} from './course-store.js?v=8';
-import {accountReady,canSyncProgress,loadProgress,saveProgress} from './account.js?v=2';
+import {accountReady,canSyncProgress,loadProgress,saveProgress} from './account.js?v=3';
 import {exportCoursePack,importCoursePack} from './course-pack.js?v=5';
 import {courseContext, courseHistory, pageTurns, recallTurns} from './course-context.js?v=4';
 import {readSlides} from './course-import.js?v=3';

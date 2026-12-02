@@ -14,7 +14,7 @@ import {makeReadingPack,readReadingPack} from './reading-pack.js?v=3';
 import {contents} from './contents.js';
 import {classifyLayout,translatedBlocks} from './translation-layout.js';
 import {addVoiceInput} from './voice-input.js?v=1';
-import {accountReady,canSyncProgress,loadProgress,saveProgress} from './account.js?v=2';
+import {accountReady,canSyncProgress,loadProgress,saveProgress} from './account.js?v=3';
 import {getDocument, GlobalWorkerOptions, TextLayer} from './pdfjs/pdf.min.mjs';
 const asset = path => new URL(path, import.meta.url).href;
 GlobalWorkerOptions.workerSrc = asset('./pdfjs/pdf.worker.min.mjs');

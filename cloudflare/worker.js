@@ -76,7 +76,7 @@ async function handle(request, env) {
   if (path === '/api/health' && request.method === 'GET') return reply({ok:true});
   if (path === '/api/register' && request.method === 'POST') {
     const data = await body(request), name = username(data.username);
-    if (name === '0000') return error('该账号已被使用。',409);
+    if (/^[0-9]{4}$/.test(name)) return error('四位数字账号由管理员分配，请使用分配的账号和密码登录。',409);
     if (!name || !password(data.password)) return error('账号需为 3–32 位字母、数字、下划线或短横线，密码需为 4–128 位。');
     if (!await limit(request,env,'register',now)) return error('请求过于频繁，请稍后再试。',429);
     const existing = await env.DB.prepare('SELECT id FROM users WHERE username=?').bind(name).first();

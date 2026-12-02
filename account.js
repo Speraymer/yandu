@@ -14,7 +14,7 @@ const dialog = document.createElement('dialog');
 dialog.id = 'accountDialog';
 dialog.className = 'account-dialog';
 dialog.innerHTML = `<form method="dialog" class="dialog-head"><h2>研读账号</h2><button aria-label="关闭">×</button></form>
-  <p id="accountState">任何人可注册账号；具有云端权限的账号可同步进度。课件、PDF、笔记和问答仍保存在此浏览器。</p>
+  <p id="accountState">使用分配的四位数字账号登录即可同步进度。自行注册的账号在本机保存进度。课件、PDF、笔记和问答仍保存在此浏览器。</p>
   <div id="accountForms">
     <div class="account-tabs"><button type="button" id="loginTab" aria-pressed="true">登录</button><button type="button" id="registerTab" aria-pressed="false">注册</button></div>
     <form id="accountForm"><label>账号<input id="accountName" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9]([A-Za-z0-9_]|-){2,31}"></label>
@@ -31,7 +31,7 @@ function showAccount() {
   $('accountForms').hidden = !!account;
   $('accountLogout').hidden = !account;
   $('accountState').textContent = !account
-    ? '任何人可注册账号；具有云端权限的账号可同步进度。课件、PDF、笔记和问答仍保存在此浏览器。'
+    ? '使用分配的四位数字账号登录即可同步进度。自行注册的账号在本机保存进度。课件、PDF、笔记和问答仍保存在此浏览器。'
     : account.canSync
       ? '已启用进度云端同步。PDF、课件、笔记和问答仍保存在此浏览器；换设备时先导入原文件或数据包。'
       : '此账号的阅读资料和进度保存在当前浏览器。';
@@ -131,9 +131,13 @@ export const accountReady = (async () => {
   }
 })();
 
-const pendingKey = (kind,id) => pendingPrefix+kind+'.'+id;
+// Unscoped entries from the first release belong to its sole sync account.
+function queuePrefix() {
+  return account.username==='0000' ? pendingPrefix : 'yandu.account.queue.'+account.username+'.';
+}
+const pendingKey = (kind,id) => queuePrefix()+kind+'.'+id;
 function hasPending() {
-  for (let i=0;i<localStorage.length;i++) if (localStorage.key(i)?.startsWith(pendingPrefix)) return true;
+  for (let i=0;i<localStorage.length;i++) if (localStorage.key(i)?.startsWith(queuePrefix())) return true;
   return false;
 }
 function readPending(key) {
@@ -158,10 +162,12 @@ async function flushPending() {
   return flushJob;
 }
 async function flushQueue() {
+    const ownerToken=token, prefix=queuePrefix();
     const keys = Object.keys(localStorage);
     for (const key of keys) {
-      if (!key?.startsWith(pendingPrefix)) continue;
-      const match=/^yandu\.progress\.pending\.(paper|course)\.([0-9a-f]{64})$/.exec(key);
+      if (token!==ownerToken) return;
+      if (!key.startsWith(prefix)) continue;
+      const match=/^(paper|course)\.([0-9a-f]{64})$/.exec(key.slice(prefix.length));
       if (!match) continue;
       const raw=localStorage.getItem(key), pending=readPending(key);
       if (!pending) continue;
@@ -172,6 +178,7 @@ async function flushQueue() {
           try { await api(path); upload=false; }
           catch (failure) { if (failure.status!==404) throw failure; }
         }
+        if (token!==ownerToken) return;
         if (localStorage.getItem(key)!==raw) continue;
         if (upload) await api(path,{method:'PUT',body:JSON.stringify({data:pending.data})});
         if (localStorage.getItem(key)===raw) localStorage.removeItem(key);
