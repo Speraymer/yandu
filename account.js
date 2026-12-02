@@ -7,7 +7,7 @@ const pendingPrefix = 'yandu.progress.pending.';
 const button = document.getElementById('accountButton');
 let account = null;
 let token = localStorage.getItem(tokenKey) || '';
-let flushing = false;
+let flushJob;
 let flushTimer;
 
 const dialog = document.createElement('dialog');
@@ -17,7 +17,7 @@ dialog.innerHTML = `<form method="dialog" class="dialog-head"><h2>研读账号</
   <p id="accountState">任何人可注册账号；具有云端权限的账号可同步进度。课件、PDF、笔记和问答仍保存在此浏览器。</p>
   <div id="accountForms">
     <div class="account-tabs"><button type="button" id="loginTab" aria-pressed="true">登录</button><button type="button" id="registerTab" aria-pressed="false">注册</button></div>
-    <form id="accountForm"><label>账号<input id="accountName" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_-]{2,31}"></label>
+    <form id="accountForm"><label>账号<input id="accountName" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9]([A-Za-z0-9_]|-){2,31}"></label>
     <label>密码<input id="accountPassword" type="password" autocomplete="current-password" required minlength="4" maxlength="128"></label>
     <button class="primary" id="accountSubmit">登录</button></form>
   </div>
@@ -27,7 +27,7 @@ const $ = id => dialog.querySelector('#'+id);
 let action = 'login';
 
 function showAccount() {
-  button.textContent = account ? account.username + (account.canSync ? (hasPending() ? ' 待同步' : ' 可同步进度') : ' 本机进度') : '登录';
+  button.textContent = account ? account.username + (account.canSync ? (hasPending() ? ' 待同步' : ' 云端进度') : ' 本机进度') : '登录';
   $('accountForms').hidden = !!account;
   $('accountLogout').hidden = !account;
   $('accountState').textContent = !account
@@ -57,12 +57,37 @@ $('loginTab').onclick = () => selectAction('login');
 $('registerTab').onclick = () => selectAction('register');
 button.onclick = () => { message('');dialog.showModal(); };
 
+const roots = [API_ROOT, 'https://yandu-progress-relay.pages.dev'];
+let route;
+async function request(root,path,options,timeout) {
+  const controller = new AbortController();
+  const timer = setTimeout(()=>controller.abort(),timeout);
+  try {
+    const response = await fetch(root+path,{...options,cache:'no-store',signal:controller.signal});
+    const value = await response.json();
+    return {response,value};
+  } finally { clearTimeout(timer); }
+}
+function selectRoute() {
+  if (!route) {
+    route = Promise.any(roots.map(async root=>{
+      const {response,value} = await request(root,'/api/health',{},5000);
+      if (!response.ok || !value.ok) throw Error();
+      return root;
+    }));
+  }
+  return route;
+}
 async function api(path,options={}) {
   const headers = {'Content-Type':'application/json',...(token ? {Authorization:'Bearer '+token} : {})};
-  let response;
-  try { response = await fetch(API_ROOT + path,{...options,headers,cache:'no-store'}); }
-  catch { throw Error('无法连接云端，请检查网络后重试。'); }
-  const value = await response.json().catch(()=>({}));
+  let response,value;
+  try {
+    const root = await selectRoute();
+    ({response,value} = await request(root,path,{...options,headers},10000));
+  } catch {
+    route = undefined;
+    throw Error('连接云端失败或超时，请检查网络后重试。');
+  }
   if (!response.ok) {
     if (response.status===401 && path!=='/api/login' && path!=='/api/register') {
       token='';localStorage.removeItem(tokenKey);setAccount(null);
@@ -81,6 +106,7 @@ $('accountForm').onsubmit = async event => {
     const result=await api('/api/'+action,{method:'POST',body:JSON.stringify({username:$('accountName').value,password:$('accountPassword').value})});
     token=result.token;localStorage.setItem(tokenKey,token);
     $('accountPassword').value='';
+    if (result.canSync) localStorage.setItem('yandu.progress.loginAt',String(Date.now()));
     setAccount({username:result.username,canSync:result.canSync});
     message(result.canSync?'已登录，正在读取云端进度。':'已登录，此账号的进度保存在本机。');
     if (result.canSync) location.reload();
@@ -126,22 +152,31 @@ export function saveProgress(kind,id,data) {
 }
 async function flushPending() {
   await accountReady;
-  if (flushing || !account?.canSync) return;
-  flushing=true;
-  try {
-    for (let i=0;i<localStorage.length;i++) {
-      const key=localStorage.key(i);
+  if (!account?.canSync) return;
+  if (flushJob) return flushJob;
+  flushJob = flushQueue().finally(()=>{flushJob=null;showAccount();});
+  return flushJob;
+}
+async function flushQueue() {
+    const keys = Object.keys(localStorage);
+    for (const key of keys) {
       if (!key?.startsWith(pendingPrefix)) continue;
       const match=/^yandu\.progress\.pending\.(paper|course)\.([0-9a-f]{64})$/.exec(key);
       if (!match) continue;
       const raw=localStorage.getItem(key), pending=readPending(key);
       if (!pending) continue;
       try {
-        await api('/api/progress/'+match[1]+'/'+match[2],{method:'PUT',body:JSON.stringify({data:pending.data})});
-        if (localStorage.getItem(key)===raw) { localStorage.removeItem(key);i--; }
+        const path='/api/progress/'+match[1]+'/'+match[2];
+        let upload=true;
+        if (pending.time<=Number(localStorage.getItem('yandu.progress.loginAt'))) {
+          try { await api(path); upload=false; }
+          catch (failure) { if (failure.status!==404) throw failure; }
+        }
+        if (localStorage.getItem(key)!==raw) continue;
+        if (upload) await api(path,{method:'PUT',body:JSON.stringify({data:pending.data})});
+        if (localStorage.getItem(key)===raw) localStorage.removeItem(key);
       } catch { message('云端暂不可用，进度已保存在此浏览器，联网后重试。');break; }
     }
-  } finally { flushing=false;showAccount(); }
 }
 window.addEventListener('online',flushPending);
 setInterval(flushPending,30000);

@@ -1,0 +1,6 @@
+{
+  "name": "yandu-progress-relay",
+  "pages_build_output_dir": "./public",
+  "compatibility_date": "2026-11-30",
+  "services": [{ "binding": "PROGRESS", "service": "yandu-progress-api" }]
+}
