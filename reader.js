@@ -16,9 +16,9 @@ import {contents} from './contents.js';
 import {classifyLayout,translatedBlocks} from './translation-layout.js';
 import {addVoiceInput} from './voice-input.js?v=1';
 import {accountReady,canSyncProgress,loadProgress,saveProgress} from './account.js?v=4';
-import {getDocument, GlobalWorkerOptions, TextLayer} from './pdfjs/pdf.min.mjs';
+import {getDocument, GlobalWorkerOptions, TextLayer} from './pdfjs/reader.mjs';
 const asset = path => new URL(path, import.meta.url).href;
-GlobalWorkerOptions.workerSrc = asset('./pdfjs/pdf.worker.min.mjs');
+GlobalWorkerOptions.workerSrc = asset('./pdfjs/worker.mjs');
 const $ = id => document.getElementById(id);
 addVoiceInput($('question'), $('send'));
 const el = (tag, cls, value) => {

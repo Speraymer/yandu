@@ -1,9 +1,9 @@
 import {capturePptxLinks,linkRects,linkTarget} from './course-links.js';
 import {captureText} from './slide-text.js';
-import {getDocument, GlobalWorkerOptions, TextLayer} from './pdfjs/pdf.min.mjs';
+import {getDocument, GlobalWorkerOptions, TextLayer} from './pdfjs/reader.mjs';
 
 const asset = path => new URL(path, import.meta.url).href;
-GlobalWorkerOptions.workerSrc = asset('./pdfjs/pdf.worker.min.mjs');
+GlobalWorkerOptions.workerSrc = asset('./pdfjs/worker.mjs');
 
 function imageBlob(canvas) {
   return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) :
@@ -74,7 +74,7 @@ async function pptxPages(bytes, progress) {
       progress(index + 1, model.slides.length);
       let navigation;
       const handle = renderSlide(model, slide, {externalMedia:'block',onNavigate:nav=>{navigation=nav;}, pdfjs:{
-        moduleUrl:asset('./pdfjs/pdf.min.mjs'), workerUrl:GlobalWorkerOptions.workerSrc}});
+        moduleUrl:asset('./pdfjs/reader.mjs'), workerUrl:GlobalWorkerOptions.workerSrc}});
       try {
         stage.replaceChildren(handle.element);
         await handle.ready;
