@@ -1,3 +1,4 @@
+import {uploadShelf,shelfList} from './cloud-shelf.js';
 import {bindOrganizer} from './note-organizer.js?v=7';
 import {onFileDrop} from './file-drop.js';
 import {enableClipSelection,renderClips,loadClips,saveClip} from './note-clips.js?v=2';
@@ -14,7 +15,7 @@ import {makeReadingPack,readReadingPack} from './reading-pack.js?v=3';
 import {contents} from './contents.js';
 import {classifyLayout,translatedBlocks} from './translation-layout.js';
 import {addVoiceInput} from './voice-input.js?v=1';
-import {accountReady,canSyncProgress,loadProgress,saveProgress} from './account.js?v=3';
+import {accountReady,canSyncProgress,loadProgress,saveProgress} from './account.js?v=4';
 import {getDocument, GlobalWorkerOptions, TextLayer} from './pdfjs/pdf.min.mjs';
 const asset = path => new URL(path, import.meta.url).href;
 GlobalWorkerOptions.workerSrc = asset('./pdfjs/pdf.worker.min.mjs');
@@ -299,6 +300,7 @@ async function openPDF(file,name,knownId,progress) {
       if(rect)$('reading').scrollTop+=rect.top+rect.height*fraction-readingMarker();
     }
     restoreChat();status();await previous?.loadingTask.destroy();
+    if (!knownId && !progress && canSyncProgress()) uploadPaper().catch(err=>notice('论文已在本机打开，云端保存失败：'+err.message));
   }catch(err){
     if(next && next!==doc)await next.loadingTask.destroy();
     if(progress)throw err;
@@ -535,12 +537,8 @@ function applyReadingProgress(data,fingerprint){
 function transferBusy(active){
   $('exportPack').disabled=active||!doc;$('importPack').disabled=active;
 }
-$('exportPack').onclick=async()=>{
-  if(!doc)return;
-  transferBusy(true);$('packStatus').textContent='正在生成阅读包…';
-  try{
-    const name=$('title').textContent;
-    const pack=await makeReadingPack({
+function currentPaperPack(name) {
+  return makeReadingPack({
       id:paperId,name,pages:rows.length,page:pageNo,
       position:pagePosition(pageNo),
       bilingual:translationOpen,notes:$('notes').value,clips:loadClips('paper:'+paperId),turns:paperTurns,
@@ -548,6 +546,31 @@ $('exportPack').onclick=async()=>{
         paper:paperId,page:e.n,zh:e.zh||[],done:!!e.done,layoutHints:e.layoutHints||[]
       }))
     },currentFile);
+}
+const paperCloudStatus = text => $('packStatus').textContent=text;
+async function listCloudPapers(){
+  await shelfList($('cloudPapers'),'paper',async file=>{
+    const {data,pdf}=await readReadingPack(file);
+    await openPDF(pdf,data.name,undefined,data);
+    $('browserDialog').close();
+  },paperCloudStatus);
+}
+async function uploadPaper(){
+  const name=$('title').textContent, pack=await currentPaperPack(name);
+  await uploadShelf('paper',name,pack,p=>paperCloudStatus('正在上传 '+p));
+}
+$('cloudSavePaper').onclick=async()=>{
+  $('cloudSavePaper').disabled=true;
+  try { await uploadPaper();await listCloudPapers();paperCloudStatus('当前论文和阅读记录已保存到云端。'); }
+  catch(err){paperCloudStatus(err.message);}
+  finally{$('cloudSavePaper').disabled=false;}
+};
+$('exportPack').onclick=async()=>{
+  if(!doc)return;
+  transferBusy(true);$('packStatus').textContent='正在生成阅读包…';
+  try{
+    const name=$('title').textContent;
+    const pack=await currentPaperPack(name);
     const link=el('a'),url=URL.createObjectURL(pack);
     link.href=url;link.download=(name.replace(/\.pdf$/i,'').replace(/[<>:"/\\|?*]/g,'_')||'论文')+'.yandu';
     document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
@@ -569,6 +592,9 @@ $('packFile').onchange=async()=>{
 };
 $('shelf').onclick=async()=>{
   const token=listDialog('我的书架');
+  await accountReady;
+  $('cloudSavePaper').hidden=!canSyncProgress() || !doc;
+  listCloudPapers().catch(err=>paperCloudStatus(err.message));
   $('shelfTransfer').hidden=false;$('exportPack').disabled=!doc||$('importPack').disabled;
   if(!$('importPack').disabled)$('packStatus').textContent=packHelp;
   try{
@@ -1018,5 +1044,5 @@ async function syncExistingBooks() {
       {page:savedPage,position:Math.min(1,Math.max(0,savedFraction))});
   }
 }
-startup().then(syncExistingBooks).catch(()=>{});
+startup().then(async()=>{await accountReady;if(!doc && canSyncProgress() && !$('browserDialog').open) $('shelf').click();await syncExistingBooks();}).catch(()=>{});
 

@@ -1,3 +1,4 @@
+import {uploadShelf,shelfList} from './cloud-shelf.js';
 import {slideLinkLayer} from './course-links.js';
 import {displayCourseFigures,organizeCourseFigures,describeSlide} from './course-note-figures.js';
 import {bindOrganizer} from './note-organizer.js?v=7';
@@ -7,7 +8,7 @@ import {slideTextLayer} from './slide-text.js';
 import './pane-divider.js';
 import {localGet, localSet} from './reader-storage.js';
 import {projects, newProject, projectRecords, addDeck, restoreSlideSelection, slideImage, setLearned, replaceDeckProgress, saveTurn} from './course-store.js?v=8';
-import {accountReady,canSyncProgress,loadProgress,saveProgress} from './account.js?v=3';
+import {accountReady,canSyncProgress,loadProgress,saveProgress} from './account.js?v=4';
 import {exportCoursePack,importCoursePack} from './course-pack.js?v=5';
 import {courseContext, courseHistory, pageTurns, recallTurns} from './course-context.js?v=4';
 import {readSlides} from './course-import.js?v=3';
@@ -219,7 +220,26 @@ function projectDialog() {
   $('projectDialog').showModal(); $('projectName').focus();
 }
 $('addProject').onclick = projectDialog;
-$('coursePack').onclick = () => {
+async function saveCloudCourse(id) {
+  const {name,file}=await exportCoursePack(id);
+  await uploadShelf('course',name,file,p=>activity('正在保存云端课程 '+p));
+}
+async function listCloudCourses(){
+  await shelfList($('cloudCourses'),'course',file=>transferCourse(file),activity);
+  await shelfList($('cloudSources'),'source',file=>{
+    const link=document.createElement('a'), url=URL.createObjectURL(file);
+    link.href=url;link.download=file.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  },activity);
+}
+action('cloudSaveCourse','click',async()=>{
+  $('cloudSaveCourse').disabled=true;
+  try {await saveCloudCourse(project.id);await listCloudCourses();activity('课程、笔记和问答已保存到云端。');}
+  finally {$('cloudSaveCourse').disabled=false;}
+});
+$('coursePack').onclick = async () => {
+  await accountReady;
+  $('cloudSaveCourse').hidden=!project || !canSyncProgress();
+  listCloudCourses().catch(problem);
   $('packScope').textContent = project ? '当前课程：'+project.name : '选择课程数据包可以恢复已有课程。';
   $('packDialog').showModal();
 };
@@ -386,6 +406,10 @@ async function importFiles(files) {
       try {
         activity('正在打开 ' + file.name + '…');
         const pages = await readSlides(file,(n,total) => activity('正在读取 ' + file.name + '，第 ' + n + ' / ' + total + ' 页'));
+        if (canSyncProgress()) {
+          try { await uploadShelf('source',file.name,file,p=>activity('正在保存原文件 '+p)); }
+          catch(err) {errors.push(file.name+' 云端原文件保存失败：'+err.message);}
+        }
         const same=decks.filter(d=>d.name===file.name && d.texts.length===pages.length && d.texts.every((text,i)=>text===pages[i].text));
         if(same.length===1 && pages.some(p=>p.layout?.runs.length || p.links?.length)){
           await restoreSlideSelection(same[0],pages);
@@ -399,6 +423,9 @@ async function importFiles(files) {
       } catch(err) { errors.push(file.name + '：' + (err.name === 'QuotaExceededError' ? '浏览器存储空间不足。' : err.message)); }
     }
     if (first) await openDeck(first,first===deck?.id?page:undefined);
+    if (first && canSyncProgress()) {
+      try {await saveCloudCourse(target);} catch(err){errors.push('云端课程保存失败：'+err.message);}
+    }
     activity([added && '已导入 '+added+' 份课件。', restored && '已为 '+restored+' 份已有课件补全文字位置和链接。', ...errors].filter(Boolean).join('　'));
   } finally { importing = false; sync(); }
 }

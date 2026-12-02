@@ -1,3 +1,4 @@
+import {shelfRequest} from './shelf.js';
 const encoder = new TextEncoder();
 const SESSION_MS = 7 * 86400_000;
 const LIMIT_MS = 10 * 60_000;
@@ -103,6 +104,11 @@ async function handle(request, env) {
     const match = /^Bearer (.+)$/.exec(request.headers.get('Authorization') || '');
     if (match) await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(await sha(match[1])).run();
     return reply({ok:true});
+  }
+  if (path.startsWith('/api/shelf/')) {
+    if (!user) return error('请先登录。',401);
+    if (!user.can_sync) return error('此账号没有云端书架权限。',403);
+    return shelfRequest(request,env.DB,user.id,path,reply);
   }
   const progress = /^\/api\/progress\/(paper|course)\/([0-9a-f]{64})$/.exec(path);
   if (progress && (request.method === 'GET' || request.method === 'PUT')) {

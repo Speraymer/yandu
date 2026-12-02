@@ -14,7 +14,7 @@ const dialog = document.createElement('dialog');
 dialog.id = 'accountDialog';
 dialog.className = 'account-dialog';
 dialog.innerHTML = `<form method="dialog" class="dialog-head"><h2>研读账号</h2><button aria-label="关闭">×</button></form>
-  <p id="accountState">使用分配的四位数字账号登录即可同步进度。自行注册的账号在本机保存进度。课件、PDF、笔记和问答仍保存在此浏览器。</p>
+  <p id="accountState">使用分配的四位数字账号登录即可同步进度。自行注册的账号在本机保存进度。文件可保存到账号的云端书架。</p>
   <div id="accountForms">
     <div class="account-tabs"><button type="button" id="loginTab" aria-pressed="true">登录</button><button type="button" id="registerTab" aria-pressed="false">注册</button></div>
     <form id="accountForm"><label>账号<input id="accountName" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9]([A-Za-z0-9_]|-){2,31}"></label>
@@ -31,9 +31,9 @@ function showAccount() {
   $('accountForms').hidden = !!account;
   $('accountLogout').hidden = !account;
   $('accountState').textContent = !account
-    ? '使用分配的四位数字账号登录即可同步进度。自行注册的账号在本机保存进度。课件、PDF、笔记和问答仍保存在此浏览器。'
+    ? '使用分配的四位数字账号登录即可同步进度。自行注册的账号在本机保存进度。文件可保存到账号的云端书架。'
     : account.canSync
-      ? '已启用进度云端同步。PDF、课件、笔记和问答仍保存在此浏览器；换设备时先导入原文件或数据包。'
+      ? '已启用进度云端同步。在论文书架或课程数据包中可保存和打开云端文件。'
       : '此账号的阅读资料和进度保存在当前浏览器。';
 }
 function setAccount(value) {
@@ -64,7 +64,8 @@ async function request(root,path,options,timeout) {
   const timer = setTimeout(()=>controller.abort(),timeout);
   try {
     const response = await fetch(root+path,{...options,cache:'no-store',signal:controller.signal});
-    const value = await response.json();
+    const value = response.ok && response.headers.get('Content-Type')?.startsWith('application/octet-stream')
+      ? await response.arrayBuffer() : await response.json();
     return {response,value};
   } finally { clearTimeout(timer); }
 }
@@ -78,8 +79,8 @@ function selectRoute() {
   }
   return route;
 }
-async function api(path,options={}) {
-  const headers = {'Content-Type':'application/json',...(token ? {Authorization:'Bearer '+token} : {})};
+export async function api(path,options={}) {
+  const headers = {'Content-Type':options.body instanceof Blob?'application/octet-stream':'application/json',...(token ? {Authorization:'Bearer '+token} : {})};
   let response,value;
   try {
     const root = await selectRoute();
