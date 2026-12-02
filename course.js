@@ -281,6 +281,36 @@ window.addEventListener('keydown', e => {
     e.preventDefault(); showPage(page+(['ArrowRight','ArrowDown'].includes(e.key) ? 1 : -1)).catch(problem);
   }
 });
+// Keep taps, long-press text selection and two-finger zoom separate from page turns.
+const stage = $('stage');
+let swipe;
+stage.addEventListener('touchstart', event => {
+  swipe = null;
+  if (!deck || event.touches.length !== 1 || getSelection()?.toString() ||
+      event.target.closest('button, a, input') || window.visualViewport?.scale > 1) return;
+  const finger = event.changedTouches[0];
+  swipe = {id:finger.identifier, x:finger.clientX, y:finger.clientY, view, start:event.timeStamp, moving:false};
+}, {passive:true});
+stage.addEventListener('touchmove', event => {
+  if (!swipe || swipe.moving) return;
+  const finger = event.touches[0];
+  if (event.touches.length !== 1 || event.timeStamp - swipe.start > 450) { swipe=null; return; }
+  swipe.moving = Math.hypot(finger.clientX-swipe.x, finger.clientY-swipe.y) >= 10;
+}, {passive:true});
+stage.addEventListener('touchcancel', () => { swipe=null; });
+stage.addEventListener('touchend', event => {
+  const gesture = swipe;
+  swipe = null;
+  if (!gesture?.moving || gesture.view !== view || event.touches.length || getSelection()?.toString()) return;
+  const finger = event.changedTouches[0];
+  if (finger.identifier !== gesture.id) return;
+  const dx = finger.clientX-gesture.x, dy = finger.clientY-gesture.y;
+  const distance = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+  if (Math.abs(distance) < 48) return;
+  if (event.cancelable) event.preventDefault();
+  const target = page - Math.sign(distance);
+  if (target >= 1 && target <= deck.texts.length) showPage(target).catch(problem);
+}, {passive:false});
 let lastWheel = 0, wheelDistance = 0, wheelTurned = false;
 $('stage').addEventListener('wheel', e => {
   if (!deck || e.ctrlKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;

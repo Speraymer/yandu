@@ -70,3 +70,10 @@ header a:hover,.course-entry:hover {color:var(--primary);text-decoration:underli
 .course header{flex-wrap:wrap;height:auto;min-height:52px;padding-top:6px;padding-bottom:6px}
 .course header button,.course .mode{white-space:nowrap;flex-shrink:0}
 @media(max-width:1000px){.course .project-picker{order:2;width:100%;border-top:1px solid var(--line);padding-top:4px}.course #projects{max-width:65%;flex:1}}
+
+#stage {touch-action:pinch-zoom}
+#pageBar {padding:14px clamp(12px,2vw,30px) calc(16px + env(safe-area-inset-bottom,0px))}
+#pageBar .pager {gap:clamp(12px,2vw,24px);flex-wrap:nowrap}
+.pager label {white-space:nowrap}
+#pageBar .pager button {min-width:72px;min-height:52px;padding:8px 12px;white-space:nowrap;font-size:16px;font-weight:600;background:var(--panel);border:1px solid var(--line);touch-action:manipulation}
+#plainSource summary {width:fit-content}
