@@ -1,4 +1,4 @@
-import {tongjiModels, testTongjiModel, hasKey} from './model-api.js?v=15';
+import {tongjiModels, testTongjiModel} from './model-api.js?v=15';
 
 export function bindModelChoices(provider) {
   const el=id=>document.getElementById(id);
@@ -7,57 +7,49 @@ export function bindModelChoices(provider) {
   let version=0;
   function reset() {
     ++version;
-    const active=provider.value==='tongji';
-    el('tongjiSettings').hidden=!active;
-    el('modelLabel').hidden=model.disabled=active;
-    list.disabled=!active;
-    list.replaceChildren(new Option('请先读取模型列表',''));
+    el('tongjiSettings').hidden=provider.value!=='tongji';
+    list.replaceChildren(new Option('可直接填写上方模型名称',''));
+    list.disabled=true;
     load.disabled=false;
-    test.disabled=true;
+    test.disabled=false;
     status.textContent='';
   }
-  async function loadList() {
+  async function run(action) {
     const request=++version;
     load.disabled=test.disabled=true;
-    list.replaceChildren(new Option('正在读取…',''));
-    status.textContent='正在读取同济模型列表…';
-    try {
-      const ids=await tongjiModels(key.value.trim());
-      if(request!==version)return;
-      list.replaceChildren(...ids.map(id=>new Option(id,id)));
-      list.value=ids.includes(model.value)?model.value:ids[0];
-      status.textContent='已读取 '+ids.length+' 个模型。';
-      test.disabled=false;
-    } catch(e) {
-      if(request!==version)return;
-      list.replaceChildren(new Option('请重新读取模型列表',''));
-      status.textContent=e.message;
-    } finally {
-      if(request===version)load.disabled=false;
-    }
+    try { await action(()=>request===version); }
+    catch(e) { if(request===version)status.textContent=e.message; }
+    finally { if(request===version)load.disabled=test.disabled=false; }
   }
-  key.addEventListener('input',reset);
-  key.addEventListener('change',()=>{
-    if(provider.value==='tongji' && key.value.trim())loadList();
+  load.onclick=()=>run(async current=>{
+    status.textContent='正在读取同济模型列表…';
+    const ids=await tongjiModels(key.value.trim());
+    if(!current())return;
+    list.replaceChildren(new Option('选择可用模型',''),...ids.map(id=>new Option(id,id)));
+    list.value=ids.includes(model.value)?model.value:'';
+    list.disabled=false;
+    status.textContent='已读取 '+ids.length+' 个模型。';
   });
-  load.onclick=loadList;
-  list.onchange=()=>{++version;test.disabled=!list.value;status.textContent='';};
-  test.onclick=async()=>{
-    const request=++version;
-    test.disabled=true;
-    status.textContent='正在发送纯文字测试问题…';
-    try {
-      const {answer}=await testTongjiModel(list.value,key.value.trim());
-      if(version===request)status.textContent='模型回复：'+answer;
-    } catch(e) {
-      if(version===request)status.textContent=e.message;
-    } finally {
-      if(version===request)test.disabled=false;
+  list.onchange=()=>{
+    if(list.value){
+      model.value=list.value;
+      model.dispatchEvent(new Event('input'));
     }
   };
+  model.addEventListener('input',()=>{
+    ++version;
+    list.value=model.value;
+    load.disabled=test.disabled=false;
+    status.textContent='';
+  });
+  test.onclick=()=>run(async current=>{
+    const id=model.value.trim();
+    if(!id)throw Error('请先填写或选择模型。');
+    status.textContent='正在测试纯文字问答…';
+    const {answer}=await testTongjiModel(id,key.value.trim());
+    if(current())status.textContent='模型回复：'+answer;
+  });
+  key.addEventListener('input',reset);
   el('settingDialog').addEventListener('close',reset);
-  return ()=>{
-    reset();
-    if(provider.value==='tongji' && hasKey('tongji'))loadList();
-  };
+  return reset;
 }

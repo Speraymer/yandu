@@ -1,3 +1,4 @@
+import {validFigure} from './figures/spec.js';
 const magic = new TextEncoder().encode('YANDU01\n');
 // Magic, big-endian JSON byte length, SHA-256 of JSON, UTF-8 JSON, original PDF.
 const headerSize = magic.length + 4 + 32;
@@ -58,7 +59,7 @@ function readingData(data) {
     turnIds.add(turnId);
     if (turn.memoryIds !== undefined) check(Array.isArray(turn.memoryIds) && turn.memoryIds.length<=3 && turn.memoryIds.every(text));
     if (turn.chatPage !== undefined) check(Number.isInteger(turn.chatPage) && turn.chatPage>=0 && turn.chatPage<=pages);
-    return {paper,id:turnId,thread,time,question,label,source,model,answer,error,
+    return {paper,id:turnId,thread,time,question,label,source,model,answer,error,...(validFigure(turn.figure)?{figure:turn.figure}:{}),
       ...(turn.memoryIds?.length ? {memoryIds:turn.memoryIds} : {}),
       ...(turn.chatPage !== undefined ? {chatPage:turn.chatPage} : {}),
       firstQuote:typeof firstQuote === 'boolean' ? firstQuote : undefined,

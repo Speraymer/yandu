@@ -1,3 +1,4 @@
+import {validFigure} from './figures/spec.js';
 import {validateLinks} from './course-links.js';
 import {courseSnapshot, storeCourseCopy, projects} from './course-store.js?v=7';
 import {loadClips, saveClip} from './note-clips.js?v=3';
@@ -45,8 +46,8 @@ export async function exportCoursePack(id,report) {
       page:positions[index],slots});
     report?.(name);
   }
-  data.turns = turns.map(({id,deck,page,time,question,quote,answer,error,model,memory=[]}) =>
-    ({id,deck,page,time,question,quote,answer,error,model,memory:memory.map(({deck,page,question})=>({deck,page,question}))}));
+  data.turns = turns.map(({id,deck,page,time,question,quote,answer,error,figure,model,memory=[]}) =>
+    ({id,deck,page,time,question,quote,answer,error,...(validFigure(figure)?{figure}:{}),model,memory:memory.map(({deck,page,question})=>({deck,page,question}))}));
   const json = new TextEncoder().encode(JSON.stringify(data));
   check(json.length <= maxManifest,'课程文字与划词记录超过数据包容量。');
   const header = new Uint8Array(headerSize);
@@ -113,7 +114,7 @@ async function unpack(file,report) {
     check(text(id) && id && !byTurn.has(id) && natural(time) && text(model) &&
       (t.quote==null || text(t.quote)) &&
       [answer,error].every(v=>v==null || text(v)) && Array.isArray(memory));
-    const turn = {...reference(t),id:crypto.randomUUID(),project:project.id,time,model,quote:t.quote||null,answer,error,
+    const turn = {...reference(t),id:crypto.randomUUID(),project:project.id,time,model,quote:t.quote||null,answer,error,...(validFigure(t.figure)?{figure:t.figure}:{}),
       memory:memory.map(reference),packOrder};
     byTurn.set(id,turn); return turn;
   });

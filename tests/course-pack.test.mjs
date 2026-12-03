@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
+import {validFigure} from '../figures/spec.js';
 import {validateLinks} from '../course-links.js';
 
 test('course pack carries every slide image, text, progress and position without the source PPTX',async()=>{
@@ -8,7 +9,7 @@ test('course pack carries every slide image, text, progress and position without
   globalThis.localStorage={setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
   const image=new Blob(['slide image bytes'],{type:'image/png'});
   let saved;
-  globalThis.packFixture={validateLinks,
+  globalThis.packFixture={validFigure,validateLinks,
     courseSnapshot:async()=>({project:{id:'p',name:'课程'},decks:[{id:'d',name:'讲义.pptx',time:1,texts:['第一页','第二页'],learned:[true,false]}],turns:[{id:'t',deck:'d',page:2,time:2,question:'这里是什么意思？',quote:'第二页',model:'deepseek-chat',answer:'解释',memory:[]}],pages:new Map([['d',[{image,layout:null,linksVersion:1,links:[{x:.1,y:.2,w:.3,h:.1,label:'网页',url:'https://example.com/'}]},{image,layout:null,linksVersion:1,links:[{x:.1,y:.2,w:.3,h:.1,label:'第一页',page:1}]}]]])}),
     storeCourseCopy:async(...args)=>{saved=args;},projects:async()=>[],
     loadClips:()=>[{turn:'source/d/2',role:4,page:2,offset:0,text:'第二页'}],
@@ -16,7 +17,7 @@ test('course pack carries every slide image, text, progress and position without
   };
   const source=(await readFile(new URL('../course-pack.js',import.meta.url),'utf8'))
     .replace(/^import .*;$/gm,'');
-  const api=await import('data:text/javascript;base64,'+Buffer.from('const {validateLinks,courseSnapshot,storeCourseCopy,projects,loadClips,saveClip,localGet,storageKey}=globalThis.packFixture;\n'+source).toString('base64'));
+  const api=await import('data:text/javascript;base64,'+Buffer.from('const {validFigure,validateLinks,courseSnapshot,storeCourseCopy,projects,loadClips,saveClip,localGet,storageKey}=globalThis.packFixture;\n'+source).toString('base64'));
   const {file}=await api.exportCoursePack('p');
   const project=await api.importCoursePack(file);
   assert.equal(project.name,'课程');

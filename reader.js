@@ -1,3 +1,5 @@
+import {appendFigure} from './figures/attach.js';
+import {bindModelChoices} from './model-choices.js?v=4';
 import {uploadShelf,shelfList} from './cloud-shelf.js';
 import {bindOrganizer} from './note-organizer.js?v=7';
 import {onFileDrop} from './file-drop.js';
@@ -7,7 +9,7 @@ import {recallTurns} from './course-context.js?v=4';
 import {localGet,localSet} from './reader-storage.js';
 import {segmentsFor, bindParts} from './alignment.js?v=2';
 import {translateBatch} from './translation.js';
-import {defaultModel, configureKey, complete, hasKey, remembersKey, restoreKeys, forgetKey} from './model-api.js?v=15';
+import {selectedProvider, defaultModel, configureKey, complete, hasKey, remembersKey, restoreKeys, forgetKey} from './model-api.js?v=15';
 import {selectedAnswer,answerRange,visibleAnswerPoint} from './answer-quotes.js?v=6';
 import {formatMessage} from './answer.js?v=6';
 import {shelf,loadFile,rememberBook,loadSaved,savePage,saveTurn,mergeBook} from './library.js?v=6';
@@ -40,7 +42,7 @@ function notice(message) {
   $('notice').textContent = message; $('notice').hidden = false;
   clearTimeout(flashTimer); flashTimer = setTimeout(() => $('notice').hidden = true, 5500);
 }
-let provider = localGet('reader.provider') === 'openai' ? 'openai' : 'deepseek';
+let provider = selectedProvider(localGet('reader.provider'));
 const styleNames = {easier:'Easier Paper',direct:'简明答疑',review:'审稿式质询'};
 const stylePrompts = {
   easier:`从读者的问题和已有理解出发，用自然的中文讲清论文。精读时可参考这些方向：建立直观理解，用一句话抓住要点，把解释对回原文，讲清关键概念，解释为什么这样设计，区分论文事实、作者解释、背景知识与学习推断，判断证据能支持多强的结论，以及用一道自检题检验理解。
@@ -126,12 +128,14 @@ $('notes').oninput = () => {
   if (doc) $('noteStatus').textContent = localSet('reader.notes.'+doc.fingerprints[0],$('notes').value) ? '已保存在此浏览器。' : '浏览器存储已满，笔记尚未保存。';
 };
 if(matchMedia('(max-width:740px)').matches) panel('closed');
+const resetChoices = bindModelChoices($('configProvider'));
 function configFields() {
   const p = $('configProvider').value; $('model').value = modelFor(p); $('key').value = '';
   $('rememberKey').checked = remembersKey(p);
   $('forgetKey').hidden = !hasKey(p);
   $('keyHelp').textContent = remembersKey(p) ? '此服务的密钥已保存在当前浏览器，重新打开可继续使用。' : hasKey(p) ? '此标签页的论文与课程共用此密钥。' : '填入所选服务商的个人 API Key。';
   $('key').required = false; $('configError').textContent = '';
+  resetChoices();
 }
 async function settings() { await keyLoad; $('configProvider').value = provider; configFields(); $('style').value=styleChoice(); $('depth').value=localGet('reader.depth')||'learn'; $('preferences').value=localGet('reader.preferences')||''; $('settingDialog').showModal(); }
 $('settings').onclick = settings;
@@ -423,6 +427,7 @@ function replayTurn(turn,target,legacyFirst=false){
   if(turn.quote && (turn.firstQuote ?? legacyFirst))user.querySelector(".msg-body").before(quoteBlock(turn.quote));
   const reply=addMessage('assistant',turn.answer||turn.error||'未收到完整答复，可重新提问。',turn.model,target,turn.answer?turn.id:null);
   if(target===$('messages')) { tagMessage(user,turnPage(turn)); tagMessage(reply,turnPage(turn)); memoryLinks(reply,turn); }
+  appendFigure(reply,turn.figure);
   if(turn.answer)saveNoteButton(reply,turn.source,turn.question,turn.answer);
 }
 function recentMessages(turns){
@@ -439,7 +444,7 @@ function restoreChat(){
 
 }
 async function chatRequest(q, material, previous){
-  return complete({provider,model:modelFor(provider),question:teachingQuestion(q),context:material,history:previous.slice(-8)});
+  return complete({figures:true,provider,model:modelFor(provider),question:teachingQuestion(q),context:material,history:previous.slice(-8)});
 }
 async function ask(question,scope=$('scope').value,n=pageNo) {
   if(busy||!doc||!question.trim())return;
@@ -473,9 +478,10 @@ async function ask(question,scope=$('scope').value,n=pageNo) {
     if(field.value.trim()===question)field.value='';
     pending=tagMessage(addMessage('assistant','正在阅读原文…',model),turn.chatPage);
     const result=await chatRequest(question,material,previous);
-    turn.answer=result.answer;await storeTurn(turn);
+    Object.assign(turn,result);await storeTurn(turn);
     if(doc!==ref)return;
     pending.remove();const reply=addMessage('assistant',result.answer,model,$('messages'),turn.id);
+    appendFigure(reply,turn.figure);
     saveNoteButton(reply,materialScope(scope,n,quote),question,result.answer);
     tagMessage(reply,turn.chatPage); memoryLinks(reply,turn);
   }catch(err){
@@ -1002,9 +1008,10 @@ function openThread(quote,id=crypto.randomUUID(),turns=[]){
       const material=await context('all',null,rows,[quote,cited]);
       if(!threads.has(f) || paperId!==turn.paper)return;
       const result=await chatRequest(q,material,f.previous);
-      turn.answer=result.answer;await storeTurn(turn);
+      Object.assign(turn,result);await storeTurn(turn);
       if(!threads.has(f))return;
       pending.remove();const msg=addMessage('assistant',result.answer,label,log,turn.id);
+      appendFigure(msg,turn.figure);
       saveNoteButton(msg,materialScope('selection',quote.from,quote),q,result.answer);
       f.previous.push({role:'user',content:(quotePrefix(firstQuote?quote:null)+quotePrefix(cited)+q).slice(0,12000)},{role:'assistant',content:result.answer.slice(0,12000)});
     }catch(err){

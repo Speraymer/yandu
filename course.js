@@ -1,3 +1,5 @@
+import {appendFigure} from './figures/attach.js';
+import {bindModelChoices} from './model-choices.js?v=4';
 import {uploadShelf,shelfList} from './cloud-shelf.js';
 import {slideLinkLayer} from './course-links.js';
 import {displayCourseFigures,organizeCourseFigures,describeSlide} from './course-note-figures.js';
@@ -14,7 +16,7 @@ import {courseContext, courseHistory, pageTurns, recallTurns} from './course-con
 import {readSlides} from './course-import.js?v=pdfcompat1';
 import {formatMessage} from './answer.js?v=6';
 import {addVoiceInput} from './voice-input.js?v=1';
-import {supportsCourseImage, defaultModel, restoreKeys, configureKey, forgetKey, hasKey, remembersKey, complete} from './model-api.js?v=15';
+import {supportsCourseImage, selectedProvider, defaultModel, restoreKeys, configureKey, forgetKey, hasKey, remembersKey, complete} from './model-api.js?v=15';
 
 const $ = id => document.getElementById(id);
 addVoiceInput($('question'), $('send'));
@@ -67,7 +69,7 @@ $('question').oninput = () => {
   if ($('question').value) drafts.set(chatKey(),$('question').value);
   else drafts.delete(chatKey());
 };
-let provider = localGet('reader.provider') === 'openai' ? 'openai' : 'deepseek';
+let provider = selectedProvider(localGet('reader.provider'));
 const modelFor = p => localGet('reader.model.' + p) || defaultModel(p);
 const visionKey = p => p === 'openai' ? 'course.vision' : 'course.vision.'+p;
 const prefersImage = p => localGet(visionKey(p)) !== 'false';
@@ -457,7 +459,7 @@ function drawChat() {
     const reply = node('article','','msg assistant'), body = node('div','','msg-body');
     if(t.answer) reply.dataset.turnId=t.id;
     formatMessage(body,t.answer || t.error || (pending.get(chatKey()) === t.id ? '正在回答…' : '本次提问未收到完整回复。'),() => null);
-    reply.append(node('div',t.model,'msg-role'),body); log.append(reply);
+    reply.append(node('div',t.model,'msg-role'),body); log.append(reply); appendFigure(reply,t.figure);
     if (t.memory?.length) {
       const sources = document.createElement('details');
       sources.append(node('summary','本次参考的跨页问答'));
@@ -532,6 +534,7 @@ enableClipSelection(article=>{
 });
 
 const keyLoad = restoreKeys().catch(() => activity('已保存的密钥读取失败，可在 AI 设置中填写。'));
+const resetChoices = bindModelChoices($('provider'));
 function fields() {
   const p = $('provider').value;
   $('model').value = modelFor(p); $('key').value = ''; $('remember').checked = remembersKey(p);
@@ -540,6 +543,7 @@ function fields() {
   updateVisionOption();
   $('keyHelp').textContent = remembersKey(p) ? '密钥已保存在此浏览器。' : hasKey(p) ? '此标签页的论文与课程共用此密钥。' : '请输入个人 API Key。';
   $('configError').textContent = '';
+  resetChoices();
 }
 function updateVisionOption() {
   const available=supportsCourseImage($('provider').value,$('model').value.trim());
@@ -604,9 +608,9 @@ action('composer','submit', async e => {
     }
     try {
       const prompt=quote?'选中的本页原文：\n'+quote+'\n\n问题：'+question:question;
-      const result = await complete({course:true, provider:service, model:turn.model, question:prompt,
+      const result = await complete({figures:true,course:true, provider:service, model:turn.model, question:prompt,
         context, history:courseHistory(history,id,turn.deck,turn.page), image:image ? await dataUrl(image) : null});
-      turn.answer = result.answer;
+      Object.assign(turn,result);
     } catch(err) { turn.error = err.message; }
     await saveTurn(turn);
     const updated = await projectRecords('turns',id);
