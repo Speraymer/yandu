@@ -25,7 +25,7 @@ function referencedPages(question,page) {
 function asksAcrossPages(question) {
   return /上一?页|下一?页|上(?:一)?[节堂讲章]|前(?:一|几)[页讲节章]|前面|前文|刚才|刚刚|之前|先前|上次|其他页|其它页|其他课件|跨页|跨章|前后页|第\s*[零一二三四五六七八九十\d]+\s*[页章节讲]|earlier|previous|last slide/i.test(question);
 }
-export function courseContext(project, decks, deckId, page, question) {
+export function courseContext(project, decks, deckId, page, question, quoted=false) {
   const own = decks.filter(d => d.project === project.id);
   const current = own.find(d => d.id === deckId);
   if (!current || !Number.isInteger(page) || page < 1 || page > current.texts.length) throw Error('当前课程页码无效。');
@@ -33,6 +33,11 @@ export function courseContext(project, decks, deckId, page, question) {
   const label = (d,n) => '《' + d.name + '》第 ' + n + ' 页';
   const parts = ['课程项目：' + project.name, '提问时正在阅读：' + label(current,page),
     '当前页正文：\n' + (here.slice(0,14000) || '本页没有可提取的文字。')];
+  if (quoted) {
+    const full=current.texts.map((text,i)=>label(current,i+1)+'\n'+(text || '本页没有可提取的文字。')).join('\n\n');
+    if(full.length>360000)throw Error('本课件超过 36 万字符的单次发送上限，可取消引用后按当前页提问。');
+    parts[2]='当前课件全文（以问题中的引文为焦点，结合相关页回答）：\n'+full;
+  }
   if (/进度|学过|学到哪|已学|未学|没学/.test(question)) parts.push('课程学习记录：', ...own.map(d => '《' + d.name + '》共 ' + d.texts.length +
       ' 页；已学页：' + ranges(d.learned) + '；未学页：' + ranges(d.learned.map(v => !v))));
   const named = own.filter(d => question.toLowerCase().includes(d.name.replace(/\.[^.]+$/,'').toLowerCase()));

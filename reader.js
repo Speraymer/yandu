@@ -88,7 +88,7 @@ function status() {
   const p = provider;
   $('keyStatus').textContent = styleNames[styleChoice()]+' · '+(hasKey(p) ? modelFor(p) : '请在上方配置密钥');
   
-  $('contextHint').textContent = $('scope').value === 'all' ? '全文 · ' + rows.length + ' 页' : $('scope').value === 'page' ? '原文第 ' + pageNo + ' 页' : selected?.kind==='answer'?'AI 回答选区':'原文选区';
+  $('contextHint').textContent = $('scope').value === 'all' ? '全文 · ' + rows.length + ' 页' : $('scope').value === 'page' ? '原文第 ' + pageNo + ' 页' : selected?.kind==='answer'?'AI 回答引文 + 论文全文':'原文引文 + 论文全文';
   $('send').disabled = busy || !doc;
 }
 function panel(name) {
@@ -345,21 +345,25 @@ document.addEventListener('selectionchange',()=>{
   const el=node?.nodeType===1?node:node?.parentElement;
   if(s&&!s.isCollapsed&&el?.closest('[data-answer-id]'))picked();
 });
-async function context(scope,n,selection,documentRows) {
-  if(scope==='selection'&&selection?.kind==='answer'){
+function excerptContext(selection) {
+  if(selection.kind==='answer'){
     const source=paperTurns.find(t=>t.id===selection.turnId);
-    return '【AI 回答摘录】\n'+selection.text+(source?'\n【当时的问题】\n'+source.question:'')+'\n这段文字来自先前的 AI 回答，涉及论文事实时需要核实。';
+    return '【提问焦点：先前 AI 回答】\n'+selection.text+(source?'\n当时的问题：'+source.question:'')+'\n请用下方论文原文核实其中的主张。';
   }
-  if(scope==='selection'&&selection)return '[第'+selection.from+'页'+(selection.to!==selection.from?'至第'+selection.to+'页':'')+']\n'+selection.text+(selection.original?'\n对应原文：'+selection.original:'');
-  const entries=scope==='all'?documentRows:[documentRows[n-1]];
+  return '【提问焦点：'+quoteLabel(selection)+'】\n'+selection.text+(selection.original?'\n对应原文：'+selection.original:'');
+}
+async function context(scope,n,documentRows,quotes=[]) {
+  const entries=scope==='page'?[documentRows[n-1]]:documentRows;
+  const focus=quotes.filter(Boolean).map(excerptContext);
   const parts=[];let length=0, readable=false;
   for(const e of entries) {
     const text=await pageText(e); if(text) readable=true;
     const part='[第'+e.n+'页]\n'+text;length+=part.length+2;
-    if(length>360000)throw Error('全文超出发送上限，请改选当前页或选区。');
+    if(length>360000)throw Error('论文正文超过 36 万字符的单次发送上限。可选择「当前页」提问。');
     parts.push(part);
   }
   if(!readable)throw Error('所选页面没有可提取的文字。扫描件请先进行 OCR。');
+  if(focus.length)parts.unshift(...focus,'【论文全文】请围绕引文回答，必要时结合其他页的定义、方法和实验，并注明相关页码。');
   return parts.join('\n\n');
 }
 function addMessage(role, value, label, target=$('messages'),turnId=null) {
@@ -447,15 +451,15 @@ async function ask(question,scope=$('scope').value,n=pageNo) {
   const returnScope=scopeBeforeQuote;
   setBusy(true);let pending,turn,consumed=false;
   try {
-    let material=await context(scope,n,quote,rows);
+    let material=await context(scope,n,rows,quote?[quote]:[]);
     if(doc!==ref)return;
-    const label=scope==='all'?'你 · 全文':scope==='selection'?'你 · 选区':'你 · 第 '+n+' 页';
+    const label=scope==='all'?'你 · 全文':scope==='selection'?'你 · 引文与全文':'你 · 第 '+n+' 页';
     turn=newTurn('main',question,label,materialScope(scope,n,quote),quote);
     turn.chatPage = scope==='all' ? 0 : scope==='page' ? n : quote?.from || turnPage(paperTurns.find(t=>t.id===quote?.turnId)) || n;
     const main = paperTurns.filter(t=>t.thread==='main' && t.paper===turn.paper);
     const previous = recentMessages(main.filter(t=>turnPage(t)===turn.chatPage));
     const memories = recallTurns(main.map(t=>({...t,project:t.paper,deck:t.paper,page:turnPage(t),name:''})),
-      {project:turn.paper,deck:turn.paper,page:turn.chatPage,question},scope==='all'?'':material);
+      {project:turn.paper,deck:turn.paper,page:turn.chatPage,question},scope==='page'?material:quote?.text||'');
     turn.memoryIds = memories.map(t=>t.id);
     if(memories.length) material += '\n同篇论文其他讨论的摘录，仅供参考，论文事实以原文为准：\n' +
       memories.map(t=>(t.page?'第 '+t.page+' 页':'全文讨论')+'\n问：'+t.question.slice(0,400)+'\n答：'+t.answer.slice(0,1000)).join('\n');
@@ -991,13 +995,12 @@ function openThread(quote,id=crypto.randomUUID(),turns=[]){
     if(firstQuote){user.querySelector(".msg-body").before(quoteBlock(quote));excerpt.hidden=true;}
     turn.firstQuote=firstQuote;
     if(cited)turn.replyQuote=cited;
-    const label=modelFor(provider),pending=addMessage('assistant','正在阅读引文…',label,log);
+    const label=modelFor(provider),pending=addMessage('assistant','正在结合全文阅读引文…',label,log);
     try{
       await storeTurn(turn);
-      const excerpts=[];
-      if(firstQuote)excerpts.push(await context('selection',quote.from,quote,rows));
-      if(cited)excerpts.push(await context('selection',null,cited,rows));
-      const material=excerpts.join('\n\n')||'请结合这段临时会话的已有对话回答后续问题。';
+      if(!threads.has(f) || paperId!==turn.paper)return;
+      const material=await context('all',null,rows,[quote,cited]);
+      if(!threads.has(f) || paperId!==turn.paper)return;
       const result=await chatRequest(q,material,f.previous);
       turn.answer=result.answer;await storeTurn(turn);
       if(!threads.has(f))return;

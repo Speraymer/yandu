@@ -10,7 +10,7 @@ import {localGet, localSet} from './reader-storage.js';
 import {projects, newProject, projectRecords, addDeck, restoreSlideSelection, slideImage, setLearned, replaceDeckProgress, saveTurn} from './course-store.js?v=8';
 import {accountReady,canSyncProgress,loadProgress,saveProgress} from './account.js?v=4';
 import {exportCoursePack,importCoursePack} from './course-pack.js?v=5';
-import {courseContext, courseHistory, pageTurns, recallTurns} from './course-context.js?v=4';
+import {courseContext, courseHistory, pageTurns, recallTurns} from './course-context.js?v=5';
 import {readSlides} from './course-import.js?v=pdfcompat1';
 import {formatMessage} from './answer.js?v=6';
 import {addVoiceInput} from './voice-input.js?v=1';
@@ -525,7 +525,7 @@ enableClipSelection(article=>{
 },clip=>{
   if(!project || !deck || !currentImage || clip.turn!=='source/'+deck.id+'/'+page)return;
   sourceQuote={project:project.id,deck:deck.id,page,text:clip.text};
-  $('sourceQuoteText').textContent=clip.text;
+  $('sourceQuoteText').textContent='结合整份课件提问：'+clip.text;
   $('sourceQuote').hidden=false;
   $('side').hidden=false;
   $('question').focus();
@@ -586,7 +586,7 @@ action('composer','submit', async e => {
   pending.set(key,turn.id); sync();
   try {
     const [materials, history] = await Promise.all([projectRecords('decks',id),projectRecords('turns',id)]);
-    let context = courseContext(owner,materials,turn.deck,turn.page,question);
+    let context = courseContext(owner,materials,turn.deck,turn.page,question,Boolean(quote));
     const text = materials.find(d => d.id === turn.deck).texts[turn.page-1];
     const memory = recallTurns(history,turn,text);
     turn.memory = memory.map(({name,deck,page,question}) => ({name,deck,page,question:question.slice(0,160)}));

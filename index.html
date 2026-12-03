@@ -2,7 +2,7 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' blob: data: https://api.deepseek.com https://api.openai.com https://agi.tongji.edu.cn https://yandu-progress-api.firebase-relay.workers.dev https://yandu-progress-relay.pages.dev; base-uri 'none'; form-action 'none'; object-src 'none'">
-<title>研读 · 论文阅读器</title><link rel="icon" href="./icons/book-open.svg"><link rel="stylesheet" href="./reader.css?v=3"><link rel="stylesheet" href="./study.css?v=5"><link rel="stylesheet" href="./katex/katex.min.css"><script type="module" src="./reader.js?v=pdfcompat1"></script><link rel="stylesheet" href="./theme.css?v=8"><script src="./theme.js"></script><link rel="stylesheet" href="./notebook.css?v=3"><link rel="stylesheet" href="./voice-input.css?v=1"><link rel="stylesheet" href="./account.css?v=1"></head>
+<title>研读 · 论文阅读器</title><link rel="icon" href="./icons/book-open.svg"><link rel="stylesheet" href="./reader.css?v=3"><link rel="stylesheet" href="./study.css?v=5"><link rel="stylesheet" href="./katex/katex.min.css"><script type="module" src="./reader.js?v=quote-full1"></script><link rel="stylesheet" href="./theme.css?v=8"><script src="./theme.js"></script><link rel="stylesheet" href="./notebook.css?v=3"><link rel="stylesheet" href="./voice-input.css?v=1"><link rel="stylesheet" href="./account.css?v=1"></head>
 <body>
 <header><button class="brand" id="shelf" title="我的书架"><img src="icons/book-open.svg" alt="">书架</button><a class="course-entry" href="./course.html">课程学习</a><div class="paper-label" id="title">研读</div>
 <div class="tools">
@@ -19,7 +19,7 @@
 <section id="chat">
 <div id="messages" aria-live="polite"><div id="welcome"><div class="ai-mark"><img src="icons/sparkles.svg" alt=""></div><h1>和这篇论文聊聊</h1><p>围绕全文提问，或在原文中划选一段细读。</p>
 <div class="prompts"><button data-icon="file-text" data-ask="这篇论文想解决什么问题？主要贡献是什么？请引用原文页码。">概括论文贡献</button><button data-icon="scan-line" data-ask="梳理本文方法的输入、关键步骤和输出，并标出总览图的位置。">梳理方法流程</button><button data-icon="list-checks" data-ask="论文如何验证方法有效？挑出关键实验，解释指标与结论，并注明页码。">读懂实验结果</button></div></div></div>
-<form id="composer"><div id="quote" hidden></div><textarea id="question" rows="2" placeholder="询问这篇论文…" aria-label="向论文提问" maxlength="6000"></textarea><div class="compose-bottom"><select id="scope" aria-label="发送给模型的论文范围"><option value="all">整篇论文</option><option value="page">当前页</option><option value="selection" disabled>选区</option></select><button id="send" data-icon="arrow-up" type="submit" title="发送问题"></button></div></form>
+<form id="composer"><div id="quote" hidden></div><textarea id="question" rows="2" placeholder="询问这篇论文…" aria-label="向论文提问" maxlength="6000"></textarea><div class="compose-bottom"><select id="scope" aria-label="发送给模型的论文范围"><option value="all">整篇论文</option><option value="page">当前页</option><option value="selection" disabled>引文 + 全文</option></select><button id="send" data-icon="arrow-up" type="submit" title="发送问题"></button></div></form>
 <div class="status"><span id="keyStatus"></span><span id="contextHint"></span></div>
 </section>
 
