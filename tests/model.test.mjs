@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {readFile} from 'node:fs/promises';
 import {complete, configureKey, tongjiModels} from '../model-api.js';
+
+test('paper and course pages permit the fixed local bridge in their connection policy', async()=>{
+  for(const name of ['index.html','course.html']) {
+    const html=await readFile(new URL('../'+name,import.meta.url),'utf8');
+    const policy=html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
+    const connect=policy.split(';').find(part=>part.trim().startsWith('connect-src '));
+    assert.ok(connect.split(/\s+/).includes('http://127.0.0.1:18771'));
+    assert.ok(!connect.split(/\s+/).includes('*'));
+  }
+});
 
 test('each provider receives only its own key and selected material', async t => {
   const calls = [];
