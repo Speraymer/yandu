@@ -55,18 +55,22 @@ function tableRows(text){
 }
 export function translatedBlocks(entry){
   const fragment=document.createDocumentFragment();
+  const notes=document.createDocumentFragment();
   let group,kindBefore='',length=0;
   for(let i=0;i<entry.zh.length;i++){
     const hint=entry.layoutHints?.[i],guess=entry.sourceLayout?.[i]||{kind:'body'};
-    let kind=roles.has(hint?.kind)?hint.kind:guess.kind;
+    let kind=entry.reviewedKinds?.[i] || 'body';
     let text=plain(entry.zh[i]);
     const pair=entry.n+'-'+(i+1);
     const src=entry.segments?.[i]?.text||'';
-    const lead=/^(?:\s*(?:[IVX]+\.|\d+\.)\s*)?(引言|绪论|相关工作|方法概述|实验结果|结论与讨论|结论)(?:[：:\s—-]+|(?=[\u4e00-\u9fff]))/.exec(text);
-    if(lead && text.length>lead[0].length && /^(?:[IVX]+\.\s*)?(?:INTRODUCTION|RELATED WORK|METHOD OVERVIEW|RESULTS|CONCLUSION)\b/i.test(src)){
-      if(kindBefore!=='heading'){group=document.createElement('h3');group.className='tr-block tr-heading';fragment.append(group);}
-      const h=document.createElement('span');h.className='translated';h.dataset.pair=pair;h.textContent=lead[0].trim();
-      group.append(' ',h);text=text.slice(lead[0].length);kind='body';kindBefore='heading';
+    if(kind==='footnote'||kind==='margin'){
+      const note=document.createElement('p'),run=document.createElement('span');
+      run.className='translated';run.dataset.pair=pair;run.textContent=text;note.append(run);notes.append(note);continue;
+    }
+    const extra=/(?:^|\n|(?=[【（(]))\s*[【（(]?\s*(?:译者注|译注|翻译说明)\s*[:：]/.exec(text);
+    if(extra && !/译注|译者注|translator.s note/i.test(src)){
+      const note=document.createElement('p');if(!text.slice(0,extra.index).trim()){note.className='translated';note.dataset.pair=pair;}note.textContent=text.slice(extra.index).trim();notes.append(note);
+      text=text.slice(0,extra.index).trim();if(!text)continue;
     }
     const start=!group||kind!==kindBefore||(kind==='heading'&&!/^(?:[IVX]+|\d+)\.$/.test(group.textContent.trim()))||kind==='list'||
       kind==='reference'&&/^\[\d+\]/.test(text)||
@@ -79,6 +83,10 @@ export function translatedBlocks(entry){
     const grid=kind==='table'&&tableRows(text);if(grid)run.append(grid);else run.textContent=text;
     if(group.lastChild&&/[A-Za-z0-9)]$/.test(group.lastChild.textContent)&&/^[A-Za-z0-9(]/.test(text))group.append(' ');
     group.append(run);length+=text.length;kindBefore=kind;
+  }
+  if(notes.childNodes.length){
+    const details=document.createElement('details'),summary=document.createElement('summary');
+    summary.textContent='脚注、页眉页脚及附注';details.append(summary,notes);fragment.append(details);
   }
   return fragment;
 }

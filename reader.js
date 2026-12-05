@@ -1,3 +1,4 @@
+import {reviewDocument,reviewLines} from './translation-review.js';
 import {queueRecord,pullRecords} from './paper-sync.js?v=2';
 import {api,paperSyncOwner} from './account.js?v=6';
 import {appendFigure} from './figures/attach.js';
@@ -17,7 +18,7 @@ import {formatMessage} from './answer.js?v=6';
 import {shelf,loadFile,rememberBook,loadSaved,savePage,saveTurn,mergeBook} from './library.js?v=7';
 import {makeReadingPack,readReadingPack} from './reading-pack.js?v=4';
 import {contents} from './contents.js';
-import {classifyLayout,translatedBlocks} from './translation-layout.js';
+import {classifyLayout,translatedBlocks} from './translation-layout.js?v=2';
 import {addVoiceInput} from './voice-input.js?v=1';
 import {accountReady,canSyncProgress,loadProgress,saveProgress,onProgressResume,holdAnswer} from './account.js?v=6';
 import {getDocument, GlobalWorkerOptions, TextLayer} from './pdfjs/reader.mjs';
@@ -308,7 +309,7 @@ async function openPDF(file,name,knownId,progress) {
         else if(entry.generation){entry.task?.cancel();entry.layerTask?.cancel();entry.generation=0;entry.sheet.replaceChildren(el('small','page-id','第 '+entry.n+' 页'));}
       }
     },{root:$('reading'),rootMargin:'500px 0px'});
-    rows.forEach(e=>observer.observe(e.row));restoreTranslations(saved);
+    rows.forEach(e=>observer.observe(e.row));restoreTranslations(saved);reviewTranslations();
     if(localGet('reader.bilingual.'+id)==='true'&&rows.some(e=>e.zh?.length))viewTranslations(true);
     const [positionPage,fraction]=(localGet('reader.position.'+id)||'').split(' ').map(Number);
     if(resumePage===positionPage && Number.isFinite(fraction) && fraction>=0 && fraction<=1){
@@ -727,6 +728,24 @@ function updateTranslationAction(){
   $('translationView').hidden=!translationOpen&&!rows.some(e=>e.zh?.length||e.done);
   $('translationView').textContent=translationOpen?'收起译文':'展开译文';
 }
+let reviewJob;
+function reviewTranslations(){
+  const entries=rows;
+  if(!entries.some(e=>e.zh?.length))return;
+  if(reviewJob?.entries===entries)return reviewJob.promise;
+  const promise=(async()=>{
+    const pages=[];
+    for(const e of entries){
+      const content=await getText(e);
+      if(rows!==entries)return;
+      e.sourceLayout ||= classifyLayout(e.n,segmentsFor(e,content),content.items);
+      pages.push({n:e.n,lines:reviewLines(e,content)});
+    }
+    const kinds=reviewDocument(pages);
+    entries.forEach((e,i)=>{e.reviewedKinds=kinds[i];if(translationOpen)renderTranslation(e);});
+  })().catch(()=>{if(rows===entries){reviewJob=null;notice('全文格式校对未完成，重新展开译文可重试。');}});
+  reviewJob={entries,promise};return promise;
+}
 function renderTranslation(e){
   const box=e.translation;
   const scroll=box.scrollTop;
@@ -745,6 +764,7 @@ function renderTranslation(e){
   box.scrollTop=scroll;
 }
 function viewTranslations(open){
+  if(open)reviewTranslations();
   translationOpen=open;localSet('reader.bilingual.'+paperId,String(open));
   for(const e of rows){e.translation.hidden=!open;if(open)renderTranslation(e);}
   drawingWidth=0;layout();updateTranslationAction();scheduleAnchors();
@@ -776,7 +796,7 @@ async function translateAll(){
           shouldStop:()=>job!==task || task.stop,
           onRepair:()=>{e.issue='正在补译缺失片段…';if(job===task)renderTranslation(e);},
           request:batch=>complete({provider:task.provider,model:task.model,history:[],
-          question:'按上下文逐项翻译 JSON 数组中的学术论文，输出纯 JSON 数组。每项返回 id、zh、kind、paragraph。每个 id 恰好一次。zh 必须为非空字符串。无需翻译的公式、符号和编号也要在 zh 原样保留，不得遗漏。zh 为完整中文译文，不加 Markdown 或概括，保留术语、数字、公式和编号。辨认跨片段断句，图号前缀不用重复。kind 根据文章内容选择 title/author/affiliation/heading/abstract/body/caption/label/table/formula/list/reference，layout 是排版线索。paragraph 为布尔值，只有新自然段的第一句为 true。同一段的后续句为 false。表格仅在原行列明确时用换行分行、制表符分列，保留表头和单位；不要猜测单元格。混合章节标题与正文时在标题后换行。无需输出其他说明。',
+          question:'按上下文逐项翻译 JSON 数组中的学术论文，输出纯 JSON 数组。每项返回 id、zh、kind、paragraph。每个 id 恰好一次。zh 必须为非空字符串。无需翻译的公式、符号和编号也要在 zh 原样保留，不得遗漏。zh 只写对应原文的译文，不添加译者注、解释、推断或 Markdown，保留术语、数字、公式和编号。辨认跨片段断句，图号前缀不用重复。kind 根据文章内容选择 title/author/affiliation/heading/abstract/body/caption/label/table/formula/list/reference，layout 是排版线索。paragraph 为布尔值，只有新自然段的第一句为 true。同一段的后续句为 false。表格仅在原行列明确时用换行分行、制表符分列，保留表头和单位；不要猜测单元格。混合章节标题与正文时在标题后换行。无需输出其他说明。',
           context:'[第'+e.n+'页]\n'+JSON.stringify(batch)}),
           onProgress:async(translated,hints)=>{
             while(e.layoutHints.length<e.zh.length)e.layoutHints.push(null);
@@ -794,6 +814,7 @@ async function translateAll(){
       await persistTranslation(e,task.owner);
       renderTranslation(e);updateTranslationAction();
     }
+    if(job===task && !task.stop && rows.every(e=>e.done)){reviewJob=null;await reviewTranslations();}
     if(job===task && !task.stop && unfinished.length)notice('第 '+unfinished.join('、')+' 页仍有片段未完成；其他页面已继续处理，点击继续翻译可补全。');
   }catch(err){if(job===task){const e=rows[task.page-1];e.issue=err.message;renderTranslation(e);notice('翻译停在第 '+task.page+' 页：'+err.message);}}
   finally{if(job===task){job=null;rows.forEach(renderTranslation);updateTranslationAction();}}
