@@ -3,7 +3,8 @@ import {queueRecord,pullRecords} from './paper-sync.js?v=2';
 import {api,paperSyncOwner} from './account.js?v=6';
 import {appendFigure} from './figures/attach.js';
 import {bindModelChoices} from './model-choices.js?v=4';
-import {uploadShelf,shelfList} from './cloud-shelf.js?v=3';
+import {uploadShelf,shelfList,downloadShelf} from './cloud-shelf.js?v=4';
+import {mentionsPaper,shelfEvidence} from './shelf-reference.js';
 import {bindOrganizer} from './note-organizer.js?v=7';
 import {onFileDrop} from './file-drop.js';
 import {enableClipSelection,renderClips,loadClips,saveClip} from './note-clips.js?v=2';
@@ -253,6 +254,7 @@ async function pageText(entry) {
   return text.items.filter(i=>typeof i.str==='string').map(i=>i.str+(i.hasEOL?'\n':' ')).join('').trim();
 }
 const welcome=$('welcome');
+const loadPdf=bytes=>getDocument({data:bytes,cMapUrl:asset('./pdfjs/cmaps/'),cMapPacked:true,standardFontDataUrl:asset('./pdfjs/standard_fonts/'),wasmUrl:asset('./pdfjs/wasm/'),iccUrl:asset('./pdfjs/iccs/'),isEvalSupported:false});
 async function openPDF(file,name,knownId,progress) {
   let next;
   const serial=++loadSerial;
@@ -260,7 +262,7 @@ async function openPDF(file,name,knownId,progress) {
     const bytes=await file.arrayBuffer();
     const id=knownId || Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
     if(progress && id!==progress.id)throw Error('PDF 校验失败，请重新传输完整的阅读包。');
-    next=await getDocument({data:bytes,cMapUrl:asset('./pdfjs/cmaps/'),cMapPacked:true,standardFontDataUrl:asset('./pdfjs/standard_fonts/'),wasmUrl:asset('./pdfjs/wasm/'),iccUrl:asset('./pdfjs/iccs/'),isEvalSupported:false}).promise;
+    next=await loadPdf(bytes).promise;
     if(progress && next.numPages!==progress.pages)throw Error('阅读记录与 PDF 页数不符。');
     const pages=[];
     for(let n=1;n<=next.numPages;n++){
@@ -460,7 +462,52 @@ function restoreChat(){
   for(const turn of main)replayTurn(turn,$('messages'));
 
 }
-async function chatRequest(q, material, previous){
+async function chatRequest(q, material, previous, currentPageOnly=false){
+  const active=paperId,owner=paperSyncOwner(),name=$('title').textContent;
+  const local=(await shelf().catch(()=>[])).filter(book=>mentionsPaper(q,book.name));
+  let remote=[];
+  if(owner){
+    try{remote=(await api('/api/shelf/paper')).files.filter(file=>mentionsPaper(q,file.name));}
+    catch{notice('云端书架暂时无法读取，本次仅查询本机书架。');}
+  }
+  const matches=local.map(book=>({book}));
+  for(const file of remote){
+    if(!local.some(book=>book.name===file.name))matches.push({file});
+  }
+  const related=matches.filter(({book,file})=>book ? book.id!==active : file.name!==name);
+  if(related.length || local.some(book=>book.id===active)){
+    const sources=[];
+    const budget=Math.floor(130000/(related.length+1));
+    for(const {book,file} of related){
+      let task;
+      const label=book?.name||file.name;
+      try{
+        const pack=file && await readReadingPack(await downloadShelf(file));
+        const id=book?.id||pack.data.id;
+        if(id===active)continue;
+        const blob=pack?.pdf||await loadFile(id);
+        task=loadPdf(await blob.arrayBuffer());
+        const pdf=await task.promise;
+        const pages=[];
+        for(let n=1;n<=pdf.numPages;n++)pages.push(await pageText({pdf:await pdf.getPage(n)}));
+        if(owner===paperSyncOwner())await pullRecords(id,pdf.numPages).catch(()=>notice('部分云端问答暂时无法读取。'));
+        const turns=new Map((pack?.data.turns||[]).map(t=>[t.id,t]));
+        for(const t of await loadSaved('turns',id))if(t.answer||!turns.has(t.id))turns.set(t.id,t);
+        sources.push(shelfEvidence(label,pages,[...turns.values()],budget));
+      }catch{throw Error('无法读取书架中的《'+label+'》，请检查这篇论文能否在书架中打开。');}
+      finally{await task?.destroy();}
+    }
+    if(local.some(book=>book.id===active)){
+      const pages=[];
+      if(currentPageOnly){
+        for(const e of rows)pages.push(await pageText(e));
+      }
+      sources.unshift(shelfEvidence(name,pages,paperTurns.filter(t=>t.question!==q||t.answer),budget));
+    }
+    material='【当前阅读的论文 '+name+'】\n'+material+'\n\n'+sources.join('\n\n')+
+      '\n引用其他论文请写《论文名》p.页码。历史提问用来说明读者问过什么，历史回答中的结论请对照原文核实。';
+  }
+  if(active!==paperId || owner!==paperSyncOwner())throw Error('论文或账号已切换，请重新提问。');
   return complete({figures:true,provider,model:modelFor(provider),question:teachingQuestion(q),context:material,history:previous.slice(-8)});
 }
 async function ask(question,scope=$('scope').value,n=pageNo) {
@@ -496,7 +543,7 @@ async function ask(question,scope=$('scope').value,n=pageNo) {
     }
     if(field.value.trim()===question)field.value='';
     pending=tagMessage(addMessage('assistant','正在阅读原文…',model),turn.chatPage);
-    const result=await chatRequest(question,material,previous);
+    const result=await chatRequest(question,material,previous,scope==='page');
     Object.assign(turn,result);await storeTurn(turn);
     if(doc!==ref)return;
     pending.remove();const reply=addMessage('assistant',result.answer,model,$('messages'),turn.id);

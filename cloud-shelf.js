@@ -28,7 +28,7 @@ export async function uploadShelf(kind,name,file,report) {
   },report);
   return api('/api/shelf/'+kind,{method:'POST',body:JSON.stringify({name,parts})});
 }
-async function downloadShelf(file,report) {
+export async function downloadShelf(file,report) {
   const blobs=await transfer(file.parts,async id=>{
     const bytes=await api('/api/shelf/chunks/'+id);
     if (await hash(bytes)!==id) throw Error('云端文件校验失败，请重新打开。');
