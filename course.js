@@ -1,9 +1,9 @@
 import {appendFigure} from './figures/attach.js';
-import {bindModelChoices} from './model-choices.js?v=6';
+import {bindModelChoices} from './model-choices.js?v=7';
 import {uploadShelf,shelfList} from './cloud-shelf.js?v=3';
 import {slideLinkLayer} from './course-links.js';
-import {displayCourseFigures,organizeCourseFigures,describeSlide} from './course-note-figures.js?v=3';
-import {bindOrganizer} from './note-organizer.js?v=9';
+import {displayCourseFigures,organizeCourseFigures,describeSlide} from './course-note-figures.js?v=4';
+import {bindOrganizer} from './note-organizer.js?v=10';
 import {onFileDrop} from './file-drop.js';
 import {enableClipSelection,renderClips,saveClip} from './note-clips.js?v=5';
 import {slideTextLayer} from './slide-text.js';
@@ -16,7 +16,7 @@ import {courseContext, courseHistory, pageTurns, recallTurns} from './course-con
 import {readSlides} from './course-import.js?v=pdfcompat1';
 import {formatMessage} from './answer.js?v=6';
 import {addVoiceInput} from './voice-input.js?v=1';
-import {supportsCourseImage, selectedProvider, defaultModel, restoreKeys, configureKey, forgetKey, hasKey, remembersKey, complete} from './model-api.js?v=17';
+import {supportsCourseImage, selectedProvider, defaultModel, restoreKeys, configureKey, forgetKey, hasKey, remembersKey, complete} from './model-api.js?v=18';
 
 const $ = id => document.getElementById(id);
 addVoiceInput($('question'), $('send'));
@@ -539,7 +539,7 @@ enableClipSelection(article=>{
 });
 
 const keyLoad = restoreKeys().catch(() => activity('已保存的密钥读取失败，可在 AI 设置中填写。'));
-const resetChoices = bindModelChoices($('provider'));
+const {reset:resetChoices,save:saveChoices} = bindModelChoices($('provider'));
 function fields() {
   const p = $('provider').value;
   $('model').value = modelFor(p); $('key').value = ''; $('remember').checked = remembersKey(p);
@@ -567,6 +567,7 @@ action('setup','submit',async e => {
   const p = $('provider').value;
   $('setup').inert = true;
   try {
+    saveChoices();
     await configureKey(p,$('key').value.trim(),$('remember').checked);
     provider = p;
     localSet('reader.provider',p); localSet('reader.model.'+p,$('model').value.trim());

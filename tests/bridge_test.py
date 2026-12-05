@@ -28,9 +28,27 @@ class BridgeTests(unittest.TestCase):
         for payload in [{'messages': []}, {'messages': [{'role': 'tool', 'content': 'x'}]},
                         {'messages': [{'role': 'user', 'content': []}]},
                         {'messages': [{'role': 'user', 'content': 'x'}], 'stream': True},
-                        {'messages': [{'role': 'user', 'content': 'x'}], 'model': '--shell'}]:
+                        {'messages': [{'role': 'user', 'content': 'x'}], 'model': '--shell'},
+                        {'messages': [{'role': 'user', 'content': 'x'}], 'reasoning_effort': 'high"\nmalicious=true'},
+                        {'messages': [{'role': 'user', 'content': 'x'}], 'reasoning_effort': []}]:
             with self.assertRaises(ValueError):
                 b.validate(payload)
+
+    @patch.object(b, 'executable', return_value='codex')
+    def test_explicit_model_and_effort_are_passed_as_config(self, _):
+        args=b.command('gpt-test','high')
+        self.assertIn('model_reasoning_effort="high"',args)
+        self.assertEqual(args[args.index('--model')+1],'gpt-test')
+        self.assertNotIn('--model',b.command('default'))
+        with self.assertRaises(ValueError):
+            b.command('gpt-test','invalid')
+
+    def test_model_catalog_uses_server_capabilities_and_hides_internal_models(self):
+        items=[{'model':'test','displayName':'Test','isDefault':True,'supportedReasoningEfforts':[
+            {'reasoningEffort':'low'},{'reasoningEffort':'high'},{'reasoningEffort':'unknown'}],
+            'defaultReasoningEffort':'low'}, {'model':'hidden','hidden':True}]
+        self.assertEqual(b.normalize_models(items),[{'id':'test','display_name':'Test',
+            'supported_reasoning_efforts':['low','high'],'default_reasoning_effort':'low','is_default':True}])
 
     def test_origins_and_dns_rebinding(self):
         handler = object.__new__(b.Handler)

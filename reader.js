@@ -3,10 +3,10 @@ import {analyzeStructure,hasStructure,translationPriority} from './translation-s
 import {queueRecord,pullRecords} from './paper-sync.js?v=3';
 import {api,paperSyncOwner} from './account.js?v=6';
 import {appendFigure} from './figures/attach.js';
-import {bindModelChoices} from './model-choices.js?v=6';
+import {bindModelChoices} from './model-choices.js?v=7';
 import {uploadShelf,shelfList,downloadShelf} from './cloud-shelf.js?v=4';
 import {mentionsPaper,shelfEvidence} from './shelf-reference.js';
-import {bindOrganizer} from './note-organizer.js?v=9';
+import {bindOrganizer} from './note-organizer.js?v=10';
 import {onFileDrop} from './file-drop.js';
 import {enableClipSelection,renderClips,loadClips,saveClip} from './note-clips.js?v=2';
 import './pane-divider.js';
@@ -14,7 +14,7 @@ import {recallTurns} from './course-context.js?v=4';
 import {localGet,localSet} from './reader-storage.js';
 import {segmentsFor, bindParts} from './alignment.js?v=2';
 import {translateBatch} from './translation.js';
-import {selectedProvider, defaultModel, configureKey, complete, hasKey, remembersKey, restoreKeys, forgetKey} from './model-api.js?v=17';
+import {selectedProvider, defaultModel, configureKey, complete, hasKey, remembersKey, restoreKeys, forgetKey} from './model-api.js?v=18';
 import {selectedAnswer,answerRange,visibleAnswerPoint} from './answer-quotes.js?v=6';
 import {formatMessage} from './answer.js?v=6';
 import {shelf,loadFile,rememberBook,loadSaved,savePage,saveTurn,mergeBook} from './library.js?v=8';
@@ -133,7 +133,7 @@ $('notes').oninput = () => {
   if (doc) $('noteStatus').textContent = localSet('reader.notes.'+doc.fingerprints[0],$('notes').value) ? '已保存在此浏览器。' : '浏览器存储已满，笔记尚未保存。';
 };
 if(matchMedia('(max-width:740px)').matches) panel('closed');
-const resetChoices = bindModelChoices($('configProvider'));
+const {reset:resetChoices,save:saveChoices} = bindModelChoices($('configProvider'));
 function configFields() {
   const p = $('configProvider').value; $('model').value = modelFor(p); $('key').value = '';
   $('rememberKey').checked = remembersKey(p);
@@ -159,6 +159,7 @@ $('setup').onsubmit = async e => {
   $('setup').inert=true;
   const p = $('configProvider').value, key = $('key').value.trim();
   try {
+    saveChoices();
     await configureKey(p,key,$('rememberKey').checked);
     localSet('reader.model.'+p,$('model').value.trim()); provider = p; localSet('reader.provider',p);
     for(const k of ['style','depth','preferences'])localSet('reader.'+k,$(k).value);

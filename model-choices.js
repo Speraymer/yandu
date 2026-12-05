@@ -1,14 +1,68 @@
-import {tongjiModels, testTongjiModel} from './model-api.js?v=17';
+import {tongjiModels, testTongjiModel, codexModels, hasKey} from './model-api.js?v=18';
+import {localGet,localSet} from './reader-storage.js';
+
+export const effortNames={none:'关闭',minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'很高',max:'最高',ultra:'极限（自动分派任务）'};
+export function modelEfforts(catalog,model) {
+  const item=catalog.find(item=>model==='default'?item.is_default:item.id===model);
+  return {values:item?.supported_reasoning_efforts || [],defaultValue:item?.default_reasoning_effort || ''};
+}
 
 export function bindModelChoices(provider) {
   const el=id=>document.getElementById(id);
   const list=el('modelChoices'), key=el('key'), model=el('model');
   const load=el('loadModels'), test=el('testModel'), status=el('modelStatus');
+  const subscription=el('codexModel'), effort=el('codexEffort'), refresh=el('loadCodexModels'), bridgeStatus=el('codexModelStatus');
+  let catalog=[];
   let version=0;
-  function reset() {
+  function renderEfforts() {
+    const supported=modelEfforts(catalog,model.value);
+    const saved=localGet('reader.reasoning.codex.'+model.value);
+    effort.replaceChildren(...supported.values.map(value=>new Option((effortNames[value] || value)+(value===supported.defaultValue?'（模型默认）':''),value)));
+    if(!supported.values.length)effort.add(new Option(saved ? (effortNames[saved] || saved)+'（已保存）' : '使用 Codex 默认设置',saved || ''));
+    effort.value=supported.values.includes(saved)?saved:supported.defaultValue || saved || '';
+    effort.disabled=!supported.values.length;
+  }
+  async function loadSubscription() {
+    if(provider.value!=='codex')return;
+    const request=++version;
+    refresh.disabled=true;
+    subscription.disabled=true;
+    bridgeStatus.textContent='正在读取当前订阅的模型…';
+    try {
+      const items=await codexModels(key.value.trim());
+      if(request!==version)return;
+      catalog=items;
+      const current=model.value, defaultModel=catalog.find(item=>item.is_default);
+      subscription.replaceChildren(new Option('Codex 默认'+(defaultModel?'（'+defaultModel.display_name+'）':''),'default'),
+        ...catalog.map(item=>new Option(item.display_name,item.id)));
+      if(current!=='default' && !catalog.some(item=>item.id===current))subscription.add(new Option('已保存：'+current+'（当前列表未列出）',current));
+      subscription.value=current;
+      subscription.disabled=false;
+      renderEfforts();
+      bridgeStatus.textContent='已读取 '+catalog.length+' 个模型。'+(defaultModel?'Codex 默认：'+defaultModel.display_name+'。':'');
+    } catch(error) {
+      if(request===version)bridgeStatus.textContent=error.message.includes('404')?'请更新本机桥接后，再读取订阅模型。':error.message;
+    } finally {if(request===version){refresh.disabled=false;subscription.disabled=!catalog.length;}}
+  }
+  refresh.onclick=loadSubscription;
+  subscription.onchange=()=>{
+    model.value=subscription.value;
+    model.dispatchEvent(new Event('input'));
+    renderEfforts();
+  };
+  key.addEventListener('change',loadSubscription);
+  function reset(event) {
     ++version;
     const bridge=provider.value==='codex';
     el('codexSettings').hidden=!bridge;
+    el('modelLabel').hidden=bridge;
+    model.disabled=bridge;
+    refresh.disabled=false;
+    catalog=[];
+    subscription.replaceChildren(new Option(model.value==='default'?'Codex 默认':'已保存：'+model.value,model.value));
+    subscription.disabled=true;
+    renderEfforts();
+    bridgeStatus.textContent='';
     key.parentElement.firstChild.textContent=bridge?'本机配对码':'API Key';
     const remember=el('rememberKey') || el('remember');
     remember.parentElement.lastChild.textContent=bridge?'在此浏览器记住配对码':'在此浏览器记住密钥';
@@ -19,6 +73,9 @@ export function bindModelChoices(provider) {
     load.disabled=false;
     test.disabled=false;
     status.textContent='';
+    if(bridge && event?.type!=='input')queueMicrotask(()=>{
+      if(el('settingDialog').open && (key.value.trim() || hasKey('codex')))loadSubscription();
+    });
   }
   async function run(action) {
     const request=++version;
@@ -57,5 +114,9 @@ export function bindModelChoices(provider) {
   });
   key.addEventListener('input',reset);
   el('settingDialog').addEventListener('close',reset);
-  return reset;
+  return {reset,save(){
+    if(provider.value!=='codex')return;
+    if(catalog.length && model.value!=='default' && !catalog.some(item=>item.id===model.value))throw Error('请从当前订阅列表选择可用模型。');
+    if(!localSet('reader.reasoning.codex.'+model.value,effort.value))throw Error('思考强度未保存，请检查浏览器存储空间。');
+  }};
 }

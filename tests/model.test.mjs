@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {complete, configureKey, tongjiModels} from '../model-api.js';
+import {complete, configureKey, tongjiModels, codexModels} from '../model-api.js';
+import {modelEfforts} from '../model-choices.js';
 
 test('paper and course pages permit the fixed local bridge in their connection policy', async()=>{
   const readme=await readFile(new URL('../README.md',import.meta.url),'utf8');
@@ -15,6 +16,7 @@ test('paper and course pages permit the fixed local bridge in their connection p
     const entry=name==='index.html'?'reader':'course';
     assert.ok(html.includes('./'+entry+'.js?v='+version+'"'));
     assert.ok(policy.includes("frame-src 'self' http://127.0.0.1:18771;"));
+    for(const field of ['codexModel','codexEffort','loadCodexModels'])assert.ok(html.includes('id="'+field+'"'));
   }
 });
 
@@ -50,20 +52,35 @@ test('Tongji model discovery uses the entered key and the university endpoint', 
 });
 
 test('subscription bridge validates the local message source and sends text-only course context', async t=>{
-  const previous={window:globalThis.window,document:globalThis.document};
+  const previous={window:globalThis.window,document:globalThis.document,localStorage:globalThis.localStorage};
   let receive;
   const frame={hidden:false,contentWindow:{postMessage(data,origin){
     assert.equal(origin,'http://127.0.0.1:18771');
     assert.equal(data.token,'local-pairing-only');
+    if(data.operation==='models') {
+      receive({origin,source:frame.contentWindow,data:{type:'yandu-codex-response',id:data.id,status:200,body:{data:[{id:'test',supported_reasoning_efforts:['low','high']}]}}});
+      return;
+    }
+    assert.equal(data.payload.reasoning_effort,'high');
     assert.equal(typeof data.payload.messages.at(-1).content,'string');
     receive({origin:'https://evil.test',source:frame.contentWindow,data:{type:'yandu-codex-response',id:data.id,status:200,body:{choices:[{message:{content:'untrusted'}}]}}});
     receive({origin,source:frame.contentWindow,data:{type:'yandu-codex-response',id:data.id,status:200,body:{choices:[{message:{content:'桥接成功'}}]}}});
   }},remove(){}};
   globalThis.window={addEventListener(type,fn){receive=fn;},removeEventListener(){}};
   globalThis.document={createElement(){return frame;},body:{append(){queueMicrotask(()=>frame.onload());}}};
+  globalThis.localStorage={getItem(key){return key.endsWith('reader.reasoning.codex.default')?'high':null;}};
   t.mock.method(globalThis,'fetch',()=>assert.fail('parent page must not make a cross-origin fetch'));
   try {
     await configureKey('codex','local-pairing-only');
+    assert.deepEqual(await codexModels(),[{id:'test',supported_reasoning_efforts:['low','high']}]);
     assert.deepEqual(await complete({provider:'codex',model:'default',question:'问题',context:'课件',course:true,image:'data:image/png;base64,AA=='}),{answer:'桥接成功'});
-  } finally {globalThis.window=previous.window;globalThis.document=previous.document;}
+  } finally {globalThis.window=previous.window;globalThis.document=previous.document;globalThis.localStorage=previous.localStorage;}
+});
+
+test('reasoning options follow each model and the server default model alias',()=>{
+  const catalog=[{id:'a',is_default:true,supported_reasoning_efforts:['low','high'],default_reasoning_effort:'low'},
+    {id:'b',supported_reasoning_efforts:['medium'],default_reasoning_effort:'medium'}];
+  assert.deepEqual(modelEfforts(catalog,'default'),{values:['low','high'],defaultValue:'low'});
+  assert.deepEqual(modelEfforts(catalog,'b'),{values:['medium'],defaultValue:'medium'});
+  assert.deepEqual(modelEfforts(catalog,'missing'),{values:[],defaultValue:''});
 });
