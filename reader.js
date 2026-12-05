@@ -6,7 +6,7 @@ import {appendFigure} from './figures/attach.js';
 import {bindModelChoices} from './model-choices.js?v=5';
 import {uploadShelf,shelfList,downloadShelf} from './cloud-shelf.js?v=4';
 import {mentionsPaper,shelfEvidence} from './shelf-reference.js';
-import {bindOrganizer} from './note-organizer.js?v=7';
+import {bindOrganizer} from './note-organizer.js?v=8';
 import {onFileDrop} from './file-drop.js';
 import {enableClipSelection,renderClips,loadClips,saveClip} from './note-clips.js?v=2';
 import './pane-divider.js';
