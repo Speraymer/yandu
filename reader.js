@@ -3,7 +3,7 @@ import {analyzeStructure,hasStructure,translationPriority} from './translation-s
 import {queueRecord,pullRecords} from './paper-sync.js?v=3';
 import {api,paperSyncOwner} from './account.js?v=6';
 import {appendFigure} from './figures/attach.js';
-import {bindModelChoices} from './model-choices.js?v=4';
+import {bindModelChoices} from './model-choices.js?v=5';
 import {uploadShelf,shelfList,downloadShelf} from './cloud-shelf.js?v=4';
 import {mentionsPaper,shelfEvidence} from './shelf-reference.js';
 import {bindOrganizer} from './note-organizer.js?v=7';
@@ -14,7 +14,7 @@ import {recallTurns} from './course-context.js?v=4';
 import {localGet,localSet} from './reader-storage.js';
 import {segmentsFor, bindParts} from './alignment.js?v=2';
 import {translateBatch} from './translation.js';
-import {selectedProvider, defaultModel, configureKey, complete, hasKey, remembersKey, restoreKeys, forgetKey} from './model-api.js?v=15';
+import {selectedProvider, defaultModel, configureKey, complete, hasKey, remembersKey, restoreKeys, forgetKey} from './model-api.js?v=16';
 import {selectedAnswer,answerRange,visibleAnswerPoint} from './answer-quotes.js?v=6';
 import {formatMessage} from './answer.js?v=6';
 import {shelf,loadFile,rememberBook,loadSaved,savePage,saveTurn,mergeBook} from './library.js?v=8';

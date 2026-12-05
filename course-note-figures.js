@@ -1,4 +1,4 @@
-import {complete, supportsCourseImage} from './model-api.js?v=15';
+import {complete, supportsCourseImage} from './model-api.js?v=16';
 
 const figureLine = /^\[\[课件图:(source\/[^/\]\s]+\/\d+)\]\][ \t]*(.*)$/;
 

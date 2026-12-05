@@ -28,8 +28,8 @@
 </main>
 <div id="selectionTools" role="toolbar" aria-label="使用选中文字" hidden><button id="useQuote">引用到右栏</button><button id="newThread">临时提问</button><select id="existingThread" aria-label="引用到已有小窗" hidden></select></div>
 <svg id="leaders" aria-hidden="true"></svg><div id="floatLayer"></div>
-<dialog id="settingDialog"><form method="dialog" class="dialog-head"><h2>AI 阅读设置 <small>v1.38.0</small></h2><button data-icon="x" title="关闭设置"></button></form><form id="setup"><label>模型服务<select id="configProvider"><option value="deepseek">DeepSeek 官方</option><option value="openai">OpenAI 官方 · GPT</option><option value="tongji">同济人工智能服务平台</option></select></label><label id="modelLabel">模型名称<input id="model" required maxlength="100" pattern="[A-Za-z0-9._:\/\-]+"></label>
-<section id="tongjiSettings" hidden>
+<dialog id="settingDialog"><form method="dialog" class="dialog-head"><h2>AI 阅读设置 <small>v1.39.0</small></h2><button data-icon="x" title="关闭设置"></button></form><form id="setup"><label>模型服务<select id="configProvider"><option value="deepseek">DeepSeek 官方</option><option value="openai">OpenAI 官方 · GPT</option><option value="codex">Codex 订阅（本机桥接）</option><option value="tongji">同济人工智能服务平台</option></select></label><label id="modelLabel">模型名称<input id="model" required maxlength="100" pattern="[A-Za-z0-9._:\/\-]+"></label>
+<section id="codexSettings" hidden><p>使用本机 Codex 登录的 ChatGPT 订阅。首次安装并启动桥接后，填写本机配对码。模型填 default 使用 Codex 默认模型；也可填写订阅支持的模型名称。</p><p>使用期间电脑和后台桥接须在线；本机连接 OpenAI 需要代理时，请保持代理运行。浏览器询问本地网络访问时请选择允许。此入口暂支持文字，论文、课程和笔记共用。</p><a href="./codex-bridge/README.md" target="_blank" rel="noopener">安装与接口说明</a></section><section id="tongjiSettings" hidden>
 <button type="button" id="loadModels">读取同济可用模型</button>
 <label>可用模型<select id="modelChoices"></select></label>
 <button type="button" id="testModel">测试纯文字问答</button>

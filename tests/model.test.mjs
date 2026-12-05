@@ -32,3 +32,16 @@ test('Tongji model discovery uses the entered key and the university endpoint', 
   });
   assert.deepEqual(await tongjiModels('test-only'),['org/model']);
 });
+
+test('subscription bridge uses the local pairing code and text-only course context', async t=>{
+  t.mock.method(globalThis,'fetch',async (url,opts)=>{
+    assert.equal(url,'http://127.0.0.1:18771/v1/chat/completions');
+    assert.equal(opts.headers.Authorization,'Bearer local-pairing-only');
+    const payload=JSON.parse(opts.body);
+    assert.equal(payload.model,'default');
+    assert.equal(typeof payload.messages.at(-1).content,'string');
+    return Response.json({choices:[{message:{content:'桥接成功'}}]});
+  });
+  await configureKey('codex','local-pairing-only');
+  assert.deepEqual(await complete({provider:'codex',model:'default',question:'问题',context:'课件',course:true,image:'data:image/png;base64,AA=='}),{answer:'桥接成功'});
+});

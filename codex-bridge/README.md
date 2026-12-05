@@ -1,0 +1,29 @@
+# 研读 Codex 桥接 v1.0.0
+
+这是运行在每位用户自己电脑上的开源适配器。使用 Codex 已登录的 ChatGPT 订阅，只监听 `127.0.0.1:18771`，不需要打开 Codex 桌面窗口。当前支持文字；模型和用量以订阅权限为准。
+
+## Windows 首次配置
+
+1. 安装 Python 3.10+ 和支持 `exec --ignore-user-config` 的 Codex CLI，确保 `python`、`codex` 可从 PowerShell 运行。
+2. 下载并保留本目录全部文件。在此目录运行 `powershell -ExecutionPolicy Bypass -File .\install.ps1`。未登录时按 Codex 提示用自己的 ChatGPT 订阅登录；已使用 API Key 登录时需先手动运行 `codex login` 切换到 ChatGPT。
+3. 打开研读的「AI 设置」，选择「Codex 订阅（本机桥接）」。模型填写 `default`，填写安装程序显示的配对码，勾选记住配对码，应用设置。浏览器询问本地网络访问时允许。
+
+之后 Windows 登录时自动启动桥接，直接打开研读即可。使用时电脑不能休眠，后台桥接必须在线；本机连接 OpenAI 依赖代理时须保持代理运行。登录失效时重新运行 `codex login`。没有安装自动启动时可运行 `start.ps1`。
+
+配对码只用于访问本机桥接，不是 OpenAI 凭据。代码保存在当前用户的 `%LOCALAPPDATA%\YanduCodexBridge\pairing-code.txt`；不要分享。可用 `python bridge.py --show-code` 再次查看。订阅凭据由 Codex 管理，不提供给研读网页。
+
+取消自动启动：将 Windows 启动文件夹内 `YanduCodexBridge.vbs` 改名为 `YanduCodexBridge.vbs.disabled`，并停止对应的 `python bridge.py` 进程。重新运行安装程序可恢复。安装程序修改已有启动项前会备份。
+
+## 接口
+
+`POST http://127.0.0.1:18771/v1/chat/completions`，请求头 `Authorization: Bearer <本机配对码>`、`Content-Type: application/json`。
+
+```json
+{"model":"default","messages":[{"role":"user","content":"解释这段文字"}],"stream":false}
+```
+
+返回 OpenAI Chat Completions 的 `choices[0].message.content`。一次处理一个请求，忙碌返回 429；最大请求 8 MiB，执行超时 140 秒。不自动重试生成。研读论文页、课程页及本机 8000 端口开发环境允许访问；其他客户端须在源码 `ALLOWED` 中明确加入自己的网页来源，并发送对应 Origin。无来源、错误 Host 或错误配对码均拒绝。
+
+每次请求启动独立的临时 Codex 会话，忽略用户配置及规则，禁用 shell、Apps、网页搜索和目录说明文件，采用只读沙箱。学习材料和回答通过标准输入输出传输，不写入桥接日志。订阅超额或连接失败不会自动切换到付费 API。首版不支持流式输出与图片输入。
+
+这个开源本地桥接不能直接作为集中托管服务发布。托管或商业服务需要走官方 [Sign in with ChatGPT](https://learn.chatgpt.com/docs/app-server) 接入流程。

@@ -1,4 +1,4 @@
-import {tongjiModels, testTongjiModel} from './model-api.js?v=15';
+import {tongjiModels, testTongjiModel} from './model-api.js?v=16';
 
 export function bindModelChoices(provider) {
   const el=id=>document.getElementById(id);
@@ -7,6 +7,12 @@ export function bindModelChoices(provider) {
   let version=0;
   function reset() {
     ++version;
+    const bridge=provider.value==='codex';
+    el('codexSettings').hidden=!bridge;
+    key.parentElement.firstChild.textContent=bridge?'本机配对码':'API Key';
+    const remember=el('rememberKey') || el('remember');
+    remember.parentElement.lastChild.textContent=bridge?'在此浏览器记住配对码':'在此浏览器记住密钥';
+    if(bridge)el('keyHelp').textContent='复制桥接安装程序提供的配对码。配对码仅用于访问本机服务。';
     el('tongjiSettings').hidden=provider.value!=='tongji';
     list.replaceChildren(new Option('可直接填写上方模型名称',''));
     list.disabled=true;

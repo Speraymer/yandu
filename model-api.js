@@ -3,11 +3,12 @@ import {pptTeaching} from './easier-ppt.js';
 import {loadKeys, storeKey, removeKey} from './saved-keys.js';
 
 const services = {
+  codex: 'http://127.0.0.1:18771/v1/chat/completions',
   deepseek: 'https://api.deepseek.com/chat/completions',
   openai: 'https://api.openai.com/v1/chat/completions',
   tongji: 'https://agi.tongji.edu.cn/v1/chat/completions',
 };
-const defaults = {deepseek:'deepseek-flash',openai:'gpt-4.1-mini',tongji:'DeepSeek-V4.1-Flash'};
+const defaults = {codex:'default',deepseek:'deepseek-flash',openai:'gpt-4.1-mini',tongji:'DeepSeek-V4.1-Flash'};
 export const selectedProvider = value => Object.hasOwn(services,value) ? value : 'deepseek';
 export const defaultModel = provider => defaults[provider];
 export function supportsCourseImage(provider,model) {
@@ -129,9 +130,13 @@ async function sendCompletion(provider,payload,key,withImage) {
       body: JSON.stringify(payload), signal: AbortSignal.timeout(150000),
     });
   } catch (error) {
-    throw Error(error.name === 'TimeoutError' ? '模型响应超时，请稍后再试。' : '浏览器无法连接所选模型服务，请检查网络和服务可用地区。');
+    throw Error(error.name === 'TimeoutError' ? '模型响应超时，请稍后再试。' : provider === 'codex' ? '无法连接本机桥接。请确认桥接正在运行，并允许浏览器访问本地网络。' : '浏览器无法连接所选模型服务，请检查网络和服务可用地区。');
   }
   if (!response.ok) {
+    if (provider === 'codex') {
+      const body=await response.json().catch(()=>null);
+      throw Error(body?.error?.message || '本机 Codex 桥接返回 '+response.status+'。');
+    }
     if (provider === 'tongji') await tongjiError(response,payload.model);
     const hints = {400:withImage ? '请检查模型名称和图片输入支持，或关闭附图后再提问。' : '请检查模型名称或缩小提问范围。',401:'API Key 无效，请在 AI 设置中重新填写。',402:'模型账户余额不足。',403:'账户或所在地区无权使用该模型。',404:'请检查模型名称。',429:'请检查账户额度或稍后再试。'};
     throw Error('模型服务返回 ' + response.status + '。' + (hints[response.status] || '请稍后再试。'));
