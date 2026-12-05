@@ -1,4 +1,5 @@
-import {readingData} from './reading-pack.js?v=4';
+import {readingData} from './reading-pack.js?v=5';
+import {translationPriority} from './translation-structure.js';
 
 export function normalizeRecord(paper,value,pages=100000){
   const page=value.kind==='page';
@@ -8,6 +9,6 @@ export function normalizeRecord(paper,value,pages=100000){
   const record=page?data.translations[0]:data.turns[0];
   if(!page && record.id.length>256)throw Error('问答编号过长');
   return {key:page?'p:'+record.page:'t:'+record.id,
-    priority:page?(record.done?1000000000:0)+record.zh.length:record.answer?2:record.error?1:0,
+    priority:page?translationPriority(record):record.answer?2:record.error?1:0,
     value:{kind:value.kind,data:record}};
 }

@@ -1,5 +1,6 @@
-import {reviewDocument,reviewLines} from './translation-review.js';
-import {queueRecord,pullRecords} from './paper-sync.js?v=2';
+import {reviewDocument,reviewLines} from './translation-review.js?v=2';
+import {analyzeStructure,hasStructure,translationPriority} from './translation-structure.js';
+import {queueRecord,pullRecords} from './paper-sync.js?v=3';
 import {api,paperSyncOwner} from './account.js?v=6';
 import {appendFigure} from './figures/attach.js';
 import {bindModelChoices} from './model-choices.js?v=4';
@@ -16,10 +17,10 @@ import {translateBatch} from './translation.js';
 import {selectedProvider, defaultModel, configureKey, complete, hasKey, remembersKey, restoreKeys, forgetKey} from './model-api.js?v=15';
 import {selectedAnswer,answerRange,visibleAnswerPoint} from './answer-quotes.js?v=6';
 import {formatMessage} from './answer.js?v=6';
-import {shelf,loadFile,rememberBook,loadSaved,savePage,saveTurn,mergeBook} from './library.js?v=7';
-import {makeReadingPack,readReadingPack} from './reading-pack.js?v=4';
+import {shelf,loadFile,rememberBook,loadSaved,savePage,saveTurn,mergeBook} from './library.js?v=8';
+import {makeReadingPack,readReadingPack} from './reading-pack.js?v=5';
 import {contents} from './contents.js';
-import {classifyLayout,translatedBlocks} from './translation-layout.js?v=2';
+import {classifyLayout,translatedBlocks} from './translation-layout.js?v=3';
 import {addVoiceInput} from './voice-input.js?v=1';
 import {accountReady,canSyncProgress,loadProgress,saveProgress,onProgressResume,holdAnswer} from './account.js?v=6';
 import {getDocument, GlobalWorkerOptions, TextLayer} from './pdfjs/reader.mjs';
@@ -311,7 +312,7 @@ async function openPDF(file,name,knownId,progress) {
         else if(entry.generation){entry.task?.cancel();entry.layerTask?.cancel();entry.generation=0;entry.sheet.replaceChildren(el('small','page-id','第 '+entry.n+' 页'));}
       }
     },{root:$('reading'),rootMargin:'500px 0px'});
-    rows.forEach(e=>observer.observe(e.row));restoreTranslations(saved);reviewTranslations();
+    rows.forEach(e=>observer.observe(e.row));restoreTranslations(saved);
     if(localGet('reader.bilingual.'+id)==='true'&&rows.some(e=>e.zh?.length))viewTranslations(true);
     const [positionPage,fraction]=(localGet('reader.position.'+id)||'').split(' ').map(Number);
     if(resumePage===positionPage && Number.isFinite(fraction) && fraction>=0 && fraction<=1){
@@ -753,7 +754,7 @@ function restoreTranslations(saved){
   const byPage=new Map(saved.map(v=>[v.page,v]));
   for(const e of rows){
     try{const db=byPage.get(e.n),legacy=JSON.parse(localGet(cacheKey(e)));
-      const value=(!db||(!db.done&&legacy?.zh?.length>=db.zh.length))?legacy:db;
+      const value=(!db||(legacy?.zh && translationPriority(legacy)>translationPriority(db)))?legacy:db;
       if(Array.isArray(value?.zh)){
       e.zh=value.zh;e.done=value.done===true;e.layoutHints=value.layoutHints||[];
       if(value===legacy)persistTranslation(e);
@@ -770,15 +771,15 @@ async function persistTranslation(e,owner=null){
 function updateTranslationAction(){
   const done=rows.filter(e=>e.done).length;
   const started=rows.some(e=>e.zh?.length||e.issue||e.done);
-  $('translate').textContent=job?(job.stop?'正在暂停…':'暂停翻译 '+done+'/'+rows.length):done===rows.length&&done?'全文已译':started?'继续翻译 '+done+'/'+rows.length:'一键翻译全文';
-  $('translate').title='从当前页开始翻译全文。缺失片段会自动补译，单批最多补译 3 次。模型按请求计费，暂停后保留已完成的译文。';
+  const ready=done===rows.length&&done&&rows.every(hasStructure);
+  $('translate').textContent=job?(job.stop?'正在暂停…':job.phase==='structure'?'暂停解析':'暂停翻译 '+done+'/'+rows.length):ready?'全文已译':done===rows.length&&done?'解析全文结构':started?'继续翻译 '+done+'/'+rows.length:'一键翻译全文';
+  $('translate').title='全文翻译后，模型通读原文和译文，解析章节层级并逐段标定，再生成排版。翻译和结构解析均使用当前模型的 API 额度。暂停后保留译文；结构标定全部校验通过后保存，解析中断后需重新解析。';
   $('translationView').hidden=!translationOpen&&!rows.some(e=>e.zh?.length||e.done);
   $('translationView').textContent=translationOpen?'收起译文':'展开译文';
 }
 let reviewJob;
 function reviewTranslations(){
   const entries=rows;
-  if(!entries.some(e=>e.zh?.length))return;
   if(reviewJob?.entries===entries)return reviewJob.promise;
   const promise=(async()=>{
     const pages=[];
@@ -789,8 +790,8 @@ function reviewTranslations(){
       pages.push({n:e.n,lines:reviewLines(e,content)});
     }
     const kinds=reviewDocument(pages);
-    entries.forEach((e,i)=>{e.reviewedKinds=kinds[i];if(translationOpen)renderTranslation(e);});
-  })().catch(()=>{if(rows===entries){reviewJob=null;notice('全文格式校对未完成，重新展开译文可重试。');}});
+    entries.forEach((e,i)=>{e.reviewLines=pages[i].lines.map((line,j)=>({...line,suggestedKind:kinds[i][j]}));});
+  })().catch(error=>{if(rows===entries)reviewJob=null;throw error;});
   reviewJob={entries,promise};return promise;
 }
 function renderTranslation(e){
@@ -798,6 +799,7 @@ function renderTranslation(e){
   const scroll=box.scrollTop;
   box.replaceChildren(el('strong','tr-page','中文译文 · 第 '+e.n+' 页'));
   if(e.zh?.length){
+    if(!hasStructure(e))box.append(el('small','translation-status',e.structureIssue || (job?.phase==='structure'?job.status:'译文草稿：全文译完并完成结构解析后生成排版。')));
     box.append(translatedBlocks(e));
     if(!e.sourceLayout && !e.preparing){
       e.preparing=true;
@@ -811,7 +813,6 @@ function renderTranslation(e){
   box.scrollTop=scroll;
 }
 function viewTranslations(open){
-  if(open)reviewTranslations();
   translationOpen=open;localSet('reader.bilingual.'+paperId,String(open));
   for(const e of rows){e.translation.hidden=!open;if(open)renderTranslation(e);}
   drawingWidth=0;layout();updateTranslationAction();scheduleAnchors();
@@ -820,7 +821,7 @@ $('translationView').onclick=()=>viewTranslations(!translationOpen);
 async function translateAll(){
   if(job){job.stop=true;updateTranslationAction();return;}
   if(!doc)return;
-  if(rows.every(e=>e.done)){viewTranslations(!translationOpen);return;}
+  if(rows.every(hasStructure)){viewTranslations(!translationOpen);return;}
   await keyLoad;
   if(!hasKey(provider)){settings();return;}
   const task={stop:false,owner:paperSyncOwner(),provider,model:modelFor(provider)},start=pageNo-1,unfinished=[];
@@ -861,9 +862,29 @@ async function translateAll(){
       await persistTranslation(e,task.owner);
       renderTranslation(e);updateTranslationAction();
     }
-    if(job===task && !task.stop && rows.every(e=>e.done)){reviewJob=null;await reviewTranslations();}
+    if(job===task && !task.stop && rows.every(e=>e.done)){
+      task.phase='structure';task.status='正在读取全文排版线索…';
+      rows.forEach(e=>{e.structureIssue='';renderTranslation(e);});updateTranslationAction();
+      await reviewTranslations();
+      if(job!==task||task.stop)return;
+      const entries=rows;
+      const hints=await analyzeStructure(entries.map(e=>({n:e.n,zh:e.zh,segments:e.segments,lines:e.reviewLines})),{
+        request:input=>complete({provider:task.provider,model:task.model,history:[],...input}),
+        shouldStop:()=>job!==task||task.stop,
+        onProgress:status=>{task.status=status;if(job===task)entries.forEach(renderTranslation);}
+      });
+      if(!hints||job!==task||task.stop)return;
+      entries.forEach((e,i)=>{e.layoutHints=hints[i];e.structureIssue='';});
+      for(const e of entries)await persistTranslation(e,task.owner);
+      if(job!==task)return;
+      entries.forEach(renderTranslation);
+      notice('全文结构已解析，译文排版已生成并保存。');
+    }
     if(job===task && !task.stop && unfinished.length)notice('第 '+unfinished.join('、')+' 页仍有片段未完成；其他页面已继续处理，点击继续翻译可补全。');
-  }catch(err){if(job===task){const e=rows[task.page-1];e.issue=err.message;renderTranslation(e);notice('翻译停在第 '+task.page+' 页：'+err.message);}}
+  }catch(err){if(job===task){
+    if(task.phase==='structure'){rows.forEach(e=>{e.structureIssue='结构解析未完成，译文已保留。';});notice(err.message);}
+    else{const e=rows[task.page-1];if(e){e.issue=err.message;renderTranslation(e);}notice('翻译停在第 '+task.page+' 页：'+err.message);}
+  }}
   finally{if(job===task){job=null;rows.forEach(renderTranslation);updateTranslationAction();}}
 }
 $('translate').onclick=translateAll;

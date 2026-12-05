@@ -42,6 +42,10 @@ export function reviewLines(entry,content){
     return {text:seg.text,kind:entry.sourceLayout[i].kind,height:first.height,
       uniform:runs.every(x=>Math.abs(x.height-first.height)<1),
       bold:/bold/i.test(content.styles?.[first.fontName]?.fontFamily||''),
+      x:first.transform[4],y:first.transform[5],
+      fonts:[...new Set(runs.map(run=>run.fontName))].map(font=>({font,
+        family:content.styles?.[font]?.fontFamily||'',
+        sample:seg.parts.filter((part,j)=>runs[j].fontName===font).map(part=>items[part.item].str.slice(part.start,part.end)).join('').slice(0,120)})),
       edge:ys.every(y=>y>.93)?'top':ys.every(y=>y<.15)?'bottom':''};
   });
 }

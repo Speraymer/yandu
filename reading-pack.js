@@ -1,4 +1,5 @@
 import {validFigure} from './figures/spec.js';
+import {cleanLayoutHint} from './translation-structure.js';
 const magic = new TextEncoder().encode('YANDU01\n');
 // Magic, big-endian JSON byte length, SHA-256 of JSON, UTF-8 JSON, original PDF.
 const headerSize = magic.length + 4 + 32;
@@ -47,10 +48,7 @@ export function readingData(data) {
     check(paper === id && positive(page) && page <= pages && !pageIds.has(page));
     check(Array.isArray(zh) && zh.every(text) && typeof done === 'boolean' && Array.isArray(layoutHints));
     pageIds.add(page);
-    return {paper,page,zh,done,layoutHints:layoutHints.map(hint => hint && ({
-      kind:text(hint.kind) ? hint.kind : undefined,
-      paragraph:typeof hint.paragraph === 'boolean' ? hint.paragraph : undefined
-    }))};
+    return {paper,page,zh,done,layoutHints:layoutHints.slice(0,zh.length).map((hint,i)=>cleanLayoutHint(hint,zh[i]))};
   }), turns:turns.map(turn => {
     const {paper,id:turnId,thread,time,question,label='你',source='论文',model='AI',answer,error,firstQuote} = turn;
     check(paper === id && text(turnId) && turnId && !turnIds.has(turnId) && nonnegative(time));

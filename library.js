@@ -1,4 +1,5 @@
 import {storeBinary,readBinary} from './binary-storage.js';
+import {translationPriority} from './translation-structure.js';
 
 // Paper metadata is separate from PDF bytes so listing a shelf never loads every PDF.
 let connection;
@@ -43,7 +44,7 @@ export function savePage(record){
     const pages=tx.objectStore('pages'),read=pages.get([record.paper,record.page]);
     read.onsuccess=()=>{
       const old=read.result;
-      if(!old||(!old.done&&record.zh.length>=old.zh.length))pages.put(record);
+      if(!old||translationPriority(record)>translationPriority(old))pages.put(record);
     };
   });
 }
@@ -67,7 +68,7 @@ function upsert(tx,store,key,value,accept,externalKey){
 }
 
 function mergeRecords(tx,id,pages,turns){
-  for(const page of pages)upsert(tx,'pages',[id,page.page],page,old=>!old.done&&(page.done||page.zh.length>old.zh.length));
+  for(const page of pages)upsert(tx,'pages',[id,page.page],page,old=>translationPriority(page)>translationPriority(old));
   for(const turn of turns)upsert(tx,'turns',turn.id,turn,old=>{
     if(old.paper!==id){tx.abort();return false;}
     return !old.answer&&(!!turn.answer||(!old.error&&!!turn.error));

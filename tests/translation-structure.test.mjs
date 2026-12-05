@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {analyzeStructure,structureOutline,structureAnnotations,hasStructure,translationPriority,cleanLayoutHint} from '../translation-structure.js';
+import {makeReadingPack,readReadingPack} from '../reading-pack.js';
+
+const records=[
+  {id:'2-1',source:'2. Related Work',zh:'2. 相关工作'},
+  {id:'2-2',source:'Learning-Based 3D Reconstruction. Unlike tabula rasa reconstruction, many methods integrate data-driven priors.',zh:'基于学习的 3D 重建。与白板式重建不同，许多方法将数据驱动的先验融入 3D 重建。'},
+  {id:'2-3',source:'Continuous Reconstruction Methods.',zh:'连续重建方法。'}
+];
+const sections=records.map((r,i)=>({id:r.id,text:i===1?'基于学习的 3D 重建。':r.zh,level:i===0?1:2}));
+const annotated=records.map((r,i)=>({id:r.id,blocks:i===1?[
+  {text:sections[i].text,kind:'heading',level:2,paragraph:true},
+  {text:r.zh.slice(sections[i].text.length),kind:'body',paragraph:true}
+]:[{text:r.zh,kind:'heading',level:sections[i].level,paragraph:true}]}));
+const reply=value=>({answer:JSON.stringify(value)});
+const pages=[{n:2,done:true,zh:records.map(r=>r.zh),segments:records.map(r=>({text:r.source})),lines:records.map(()=>({text:'source',height:10,bold:false}))}];
+
+test('same-size run-in headings split from body without changing any translated character',()=>{
+  const outline=structureOutline(JSON.stringify({sections}),records);
+  const hints=structureAnnotations(JSON.stringify(annotated.toReversed()),records,outline);
+  assert.deepEqual(hints.get('2-2').blocks.map(b=>[b.kind,b.level]),[['heading',2],['body',undefined]]);
+  assert.equal(hints.get('2-2').blocks.map(b=>records[1].zh.slice(b.start,b.end)).join(''),records[1].zh);
+  assert(hasStructure({...pages[0],layoutHints:records.map(r=>hints.get(r.id))}));
+  assert.equal(structureAnnotations(JSON.stringify([{id:'2-2',kind:'body',paragraph:true}]),[records[1]],[]).get('2-2').blocks[0].end,records[1].zh.length);
+});
+
+test('reject missing or duplicate IDs, invented headings, skipped levels and altered or dropped text',()=>{
+  for(const value of [annotated.slice(1),[annotated[0],annotated[0],annotated[2]],
+    annotated.map((r,i)=>i===1?{...r,blocks:r.blocks.slice(0,1)}:r),
+    annotated.map((r,i)=>i===0?{...r,blocks:[{...r.blocks[0],text:'新标题'}]}:r),
+    annotated.map((r,i)=>i===1?{...r,blocks:[{text:records[i].zh,kind:'body',paragraph:true}]}:r)]){
+    assert.throws(()=>structureAnnotations(JSON.stringify(value),records,sections),/结构标定/);
+  }
+  for(const list of [[{...sections[0],id:'99-1'}],[{...sections[0],text:'不存在'}],[{...sections[0],level:2}],
+    [sections[0],{...sections[1],level:3}],[sections[0],sections[0]]]){
+    assert.throws(()=>structureOutline(JSON.stringify({sections:list}),records),/结构标定/);
+  }
+  assert.equal(cleanLayoutHint({structureVersion:1,blocks:[{start:1,end:3,kind:'body',paragraph:true}]},'abc').blocks,undefined);
+});
+
+test('first read the whole document, then annotate with its outline and publish only complete results',async()=>{
+  const calls=[];
+  const result=await analyzeStructure(pages,{request:async input=>{
+    calls.push(input);return calls.length===1?reply({sections}):reply(annotated);
+  }});
+  assert.equal(calls.length,2);
+  assert.equal(JSON.parse(calls[0].context).document.length,3);
+  assert.deepEqual(JSON.parse(calls[1].context).sections,sections);
+  assert(hasStructure({...pages[0],layoutHints:result[0]}));
+  assert.equal(pages[0].layoutHints,undefined);
+});
+
+test('multi-batch failure or pause never publishes partial annotations and never retries a model request',async()=>{
+  const many=Array.from({length:5},(_,i)=>({id:'1-'+(i+1),source:'source',zh:'文'.repeat(9000)}));
+  const document=[{n:1,zh:many.map(r=>r.zh),segments:many.map(r=>({text:r.source})),lines:many.map(()=>({}))}];
+  let calls=0;
+  await assert.rejects(analyzeStructure(document,{request:async input=>{
+    calls++;
+    if(calls===1)return reply({sections:[]});
+    if(calls===3)throw Error('network');
+    return reply(JSON.parse(input.context).targets.map(r=>({id:r.id,blocks:[{text:r.zh,kind:'body',paragraph:true}]})));
+  }}),/network/);
+  assert.equal(calls,3);assert.equal(document[0].layoutHints,undefined);
+  let stop=false;calls=0;
+  const stopped=await analyzeStructure(pages,{shouldStop:()=>stop,request:async()=>{calls++;stop=true;return reply({sections});}});
+  assert.equal(stopped,null);assert.equal(calls,1);
+});
+
+test('annotations survive reading pack export; malformed marks cannot outrank complete structure',async()=>{
+  const hints=structureAnnotations(JSON.stringify(annotated),records,sections);
+  const paper='b'.repeat(64),page={paper,page:2,done:true,zh:records.map(r=>r.zh),layoutHints:records.map(r=>hints.get(r.id))};
+  const pack=await makeReadingPack({id:paper,name:'论文',pages:2,page:2,position:0,bilingual:true,notes:'',translations:[page],turns:[]},new Blob(['PDF']));
+  const restored=(await readReadingPack(pack)).data.translations[0];
+  assert.deepEqual(restored,page);assert(hasStructure(restored));
+  assert(translationPriority(restored)>translationPriority({...page,layoutHints:[]}));
+  assert.equal(hasStructure({...page,layoutHints:page.layoutHints.slice(1)}),false);
+});

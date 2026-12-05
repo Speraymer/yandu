@@ -1,3 +1,4 @@
+import {hasStructure} from './translation-structure.js';
 // Layout is a view over stable alignment IDs. Reflowing a cached translation never changes its text.
 export const roles=new Set(['title','author','affiliation','heading','abstract','body','caption','label','table','formula','list','reference']);
 const caption=/^(?:(?:fig(?:ure)?|tab(?:le)?)[.:\s]*(?:\d+|[IVX]+\b)|fig\.?$|图\s*\d+|表\s*\d+)/i;
@@ -56,33 +57,36 @@ function tableRows(text){
 export function translatedBlocks(entry){
   const fragment=document.createDocumentFragment();
   const notes=document.createDocumentFragment();
-  let group,kindBefore='',length=0;
-  for(let i=0;i<entry.zh.length;i++){
-    const hint=entry.layoutHints?.[i],guess=entry.sourceLayout?.[i]||{kind:'body'};
-    let kind=entry.reviewedKinds?.[i] || 'body';
-    let text=plain(entry.zh[i]);
+  let group,kindBefore='',levelBefore=0,length=0;
+  const structured=hasStructure(entry);
+  const pieces=entry.zh.flatMap((text,i)=>structured?entry.layoutHints[i].blocks.map(block=>({
+    ...block,text:text.slice(block.start,block.end),i
+  })):[{text:plain(text),i,kind:'body',paragraph:entry.layoutHints?.[i]?.paragraph}]);
+  for(const {i,kind,level,paragraph,text:value} of pieces){
+    let text=value;
     const pair=entry.n+'-'+(i+1);
     const src=entry.segments?.[i]?.text||'';
     if(kind==='footnote'||kind==='margin'){
       const note=document.createElement('p'),run=document.createElement('span');
-      run.className='translated';run.dataset.pair=pair;run.textContent=text;note.append(run);notes.append(note);continue;
+      run.className='translated';run.dataset.pair=pair;run.textContent=text;note.append(run);notes.append(note);group=null;continue;
     }
     const extra=/(?:^|\n|(?=[【（(]))\s*[【（(]?\s*(?:译者注|译注|翻译说明)\s*[:：]/.exec(text);
     if(extra && !/译注|译者注|translator.s note/i.test(src)){
       const note=document.createElement('p');if(!text.slice(0,extra.index).trim()){note.className='translated';note.dataset.pair=pair;}note.textContent=text.slice(extra.index).trim();notes.append(note);
       text=text.slice(0,extra.index).trim();if(!text)continue;
     }
-    const start=!group||kind!==kindBefore||(kind==='heading'&&!/^(?:[IVX]+|\d+)\.$/.test(group.textContent.trim()))||kind==='list'||
+    const start=!group||kind!==kindBefore||level!==levelBefore||(kind==='heading'&&paragraph!==false)||kind==='list'||
       kind==='reference'&&/^\[\d+\]/.test(text)||
-      (['abstract','body'].includes(kind)&&(hint?.paragraph===true||(hint?.paragraph!==false&&guess.paragraph)||length>540));
+      (['abstract','body','quote','code'].includes(kind)&&(paragraph===true||(!structured&&length>540)));
     if(start){
-      group=document.createElement(({title:'h2',heading:'h3',caption:'figcaption',formula:'div',label:'div',table:'div'})[kind]||'p');
+      group=document.createElement(kind==='heading'?'h'+(level+2):({title:'h2',caption:'figcaption',formula:'div',label:'div',table:'div',code:'pre',quote:'blockquote'})[kind]||'p');
       group.className='tr-block tr-'+kind;fragment.append(group);length=0;
+      if(kind==='heading')group.dataset.level=level;
     }
     const run=document.createElement(kind==='table'?'div':'span');run.className='translated';run.dataset.pair=pair;
     const grid=kind==='table'&&tableRows(text);if(grid)run.append(grid);else run.textContent=text;
     if(group.lastChild&&/[A-Za-z0-9)]$/.test(group.lastChild.textContent)&&/^[A-Za-z0-9(]/.test(text))group.append(' ');
-    group.append(run);length+=text.length;kindBefore=kind;
+    group.append(run);length+=text.length;kindBefore=kind;levelBefore=level;
   }
   if(notes.childNodes.length){
     const details=document.createElement('details'),summary=document.createElement('summary');

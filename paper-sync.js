@@ -1,6 +1,6 @@
 import {api,accountReady,paperSyncOwner} from './account.js?v=6';
-import {normalizeRecord} from './paper-record.js';
-import {mergePaperRecords} from './library.js?v=7';
+import {normalizeRecord} from './paper-record.js?v=2';
+import {mergePaperRecords} from './library.js?v=8';
 
 let connection,job,timer;
 function database(){
