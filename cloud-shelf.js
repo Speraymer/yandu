@@ -1,4 +1,4 @@
-import {api, accountReady, canSyncProgress} from './account.js?v=4';
+import {api, accountReady, canSyncProgress} from './account.js?v=5';
 
 const chunkSize=512*1024;
 async function hash(bytes) {

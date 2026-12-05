@@ -200,4 +200,7 @@ export async function loadProgress(kind,id) {
   try { return (await api('/api/progress/'+kind+'/'+id)).data; }
   catch (failure) { if (failure.status===404) return null;message(failure.message);return undefined; }
 }
+export function paperSyncOwner(){
+  return account?.canSync && token && token===localStorage.getItem(tokenKey) ? account.username : null;
+}
 export function canSyncProgress() { return !!account?.canSync; }

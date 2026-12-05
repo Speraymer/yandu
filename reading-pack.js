@@ -29,7 +29,7 @@ function quoteData(quote, pages) {
   })};
 }
 
-function readingData(data) {
+export function readingData(data) {
   const {id,name,pages,page,position,bilingual,notes,translations,turns} = data;
   check(text(id) && /^[a-f0-9]{64}$/.test(id) && text(name) && name.trim() && positive(pages));
   check(positive(page) && page <= pages && Number.isFinite(position) && position >= 0 && position <= 1);

@@ -52,16 +52,28 @@ export function savePage(record){
 export async function mergeBook(book,blob,pages,turns){
   const stored=await storeBinary(blob);
   return transaction(['books','files','pages','turns'],'readwrite',tx=>{
-    function upsert(store,key,value,accept,externalKey){
-      const table=tx.objectStore(store),read=table.get(key);
-      read.onsuccess=()=>{if(read.result===undefined||accept?.(read.result))externalKey?table.put(value,key):table.put(value);};
-    }
-    upsert('books',book.id,book);
-    upsert('files',book.id,stored,null,true);
-    for(const page of pages)upsert('pages',[book.id,page.page],page,old=>!old.done&&(page.done||page.zh.length>old.zh.length));
-    for(const turn of turns)upsert('turns',turn.id,turn,old=>{
-      if(old.paper!==book.id){tx.abort();return false;}
-      return !old.answer&&!!turn.answer;
-    });
+    upsert(tx,'books',book.id,book);
+    upsert(tx,'files',book.id,stored,null,true);
+    mergeRecords(tx,book.id,pages,turns);
   });
+}
+function upsert(tx,store,key,value,accept,externalKey){
+  const table=tx.objectStore(store),read=table.get(key);
+  read.onsuccess=()=>{
+    if(read.result!==undefined && !accept?.(read.result))return;
+    if(externalKey)table.put(value,key);
+    else table.put(value);
+  };
+}
+
+function mergeRecords(tx,id,pages,turns){
+  for(const page of pages)upsert(tx,'pages',[id,page.page],page,old=>!old.done&&(page.done||page.zh.length>old.zh.length));
+  for(const turn of turns)upsert(tx,'turns',turn.id,turn,old=>{
+    if(old.paper!==id){tx.abort();return false;}
+    return !old.answer&&(!!turn.answer||(!old.error&&!!turn.error));
+  });
+}
+
+export function mergePaperRecords(id,pages,turns){
+  return transaction(['pages','turns'],'readwrite',tx=>mergeRecords(tx,id,pages,turns));
 }

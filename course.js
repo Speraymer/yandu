@@ -1,6 +1,6 @@
 import {appendFigure} from './figures/attach.js';
 import {bindModelChoices} from './model-choices.js?v=4';
-import {uploadShelf,shelfList} from './cloud-shelf.js';
+import {uploadShelf,shelfList} from './cloud-shelf.js?v=2';
 import {slideLinkLayer} from './course-links.js';
 import {displayCourseFigures,organizeCourseFigures,describeSlide} from './course-note-figures.js';
 import {bindOrganizer} from './note-organizer.js?v=7';
@@ -10,7 +10,7 @@ import {slideTextLayer} from './slide-text.js';
 import './pane-divider.js';
 import {localGet, localSet} from './reader-storage.js';
 import {projects, newProject, projectRecords, addDeck, restoreSlideSelection, slideImage, setLearned, replaceDeckProgress, saveTurn} from './course-store.js?v=8';
-import {accountReady,canSyncProgress,loadProgress,saveProgress} from './account.js?v=4';
+import {accountReady,canSyncProgress,loadProgress,saveProgress} from './account.js?v=5';
 import {exportCoursePack,importCoursePack} from './course-pack.js?v=5';
 import {courseContext, courseHistory, pageTurns, recallTurns} from './course-context.js?v=5';
 import {readSlides} from './course-import.js?v=pdfcompat1';

@@ -1,6 +1,8 @@
+import {queueRecord,pullRecords} from './paper-sync.js';
+import {paperSyncOwner} from './account.js?v=5';
 import {appendFigure} from './figures/attach.js';
 import {bindModelChoices} from './model-choices.js?v=4';
-import {uploadShelf,shelfList} from './cloud-shelf.js';
+import {uploadShelf,shelfList} from './cloud-shelf.js?v=2';
 import {bindOrganizer} from './note-organizer.js?v=7';
 import {onFileDrop} from './file-drop.js';
 import {enableClipSelection,renderClips,loadClips,saveClip} from './note-clips.js?v=2';
@@ -12,12 +14,12 @@ import {translateBatch} from './translation.js';
 import {selectedProvider, defaultModel, configureKey, complete, hasKey, remembersKey, restoreKeys, forgetKey} from './model-api.js?v=15';
 import {selectedAnswer,answerRange,visibleAnswerPoint} from './answer-quotes.js?v=6';
 import {formatMessage} from './answer.js?v=6';
-import {shelf,loadFile,rememberBook,loadSaved,savePage,saveTurn,mergeBook} from './library.js?v=6';
-import {makeReadingPack,readReadingPack} from './reading-pack.js?v=3';
+import {shelf,loadFile,rememberBook,loadSaved,savePage,saveTurn,mergeBook} from './library.js?v=7';
+import {makeReadingPack,readReadingPack} from './reading-pack.js?v=4';
 import {contents} from './contents.js';
 import {classifyLayout,translatedBlocks} from './translation-layout.js';
 import {addVoiceInput} from './voice-input.js?v=1';
-import {accountReady,canSyncProgress,loadProgress,saveProgress} from './account.js?v=4';
+import {accountReady,canSyncProgress,loadProgress,saveProgress} from './account.js?v=5';
 import {getDocument, GlobalWorkerOptions, TextLayer} from './pdfjs/reader.mjs';
 const asset = path => new URL(path, import.meta.url).href;
 GlobalWorkerOptions.workerSrc = asset('./pdfjs/worker.mjs');
@@ -263,6 +265,8 @@ async function openPDF(file,name,knownId,progress) {
       const book={id,name,pages:pages.length,accessed:Date.now()};
       if(progress)await mergeBook(book,file,progress.translations,progress.turns);
       else await rememberBook(book,file);
+      try{await pullRecords(id,pages.length);}
+      catch(err){notice('云端译文和问答暂未读全，已保留本机记录：'+err.message);}
       [saved,turns]=await Promise.all([loadSaved('pages',id),loadSaved('turns',id)]);
     }catch(err){if(progress)throw err;notice('本机书架存储不可用，请检查浏览器存储空间和权限。');}
     if(serial!==loadSerial){if(progress)throw Error('已切换论文，请重新导入。');await next.loadingTask.destroy();return;}
@@ -396,12 +400,16 @@ function setBusy(value){busy=value;$('upload').disabled=value;status();}
 function newTurn(thread,question,label,source,quote){
   return {id:crypto.randomUUID(),paper:paperId,thread,time:Date.now(),question,label,source,quote:quote||null,model:modelFor(provider)};
 }
+const turnOwners=new WeakMap();
+window.addEventListener('yandu-record-sync-error',event=>paperCloudStatus('译文和问答待同步：'+event.detail));
 async function storeTurn(turn){
+  if(!turnOwners.has(turn))turnOwners.set(turn,paperSyncOwner());
   if(turn.paper===paperId){
     const index=paperTurns.findIndex(t=>t.id===turn.id);
     if(index<0)paperTurns.push(turn);else paperTurns[index]=turn;
   }
   try{await saveTurn(turn);}catch{notice('问答记录保存失败，请检查本机存储空间。');}
+  try{await queueRecord(turnOwners.get(turn),'turn',turn);}catch(err){notice('问答尚未排入云端同步：'+err.message);}
 }
 function memoryLinks(reply,turn){
   if (!turn.memoryIds?.length) return;
@@ -695,10 +703,11 @@ function restoreTranslations(saved){
   }
   updateTranslationAction();
 }
-async function persistTranslation(e){
+async function persistTranslation(e,owner=null){
   const key=cacheKey(e),record={paper:e.paper,page:e.n,zh:[...e.zh],done:!!e.done,layoutHints:e.layoutHints||[]};
   try{await savePage(record);}
   catch{if(!localSet(key,JSON.stringify(record)))notice('译文保存失败。请检查本机存储空间。');}
+  try{await queueRecord(owner,'page',record);}catch(err){notice('译文尚未排入云端同步：'+err.message);}
 }
 function updateTranslationAction(){
   const done=rows.filter(e=>e.done).length;
@@ -737,7 +746,7 @@ async function translateAll(){
   if(rows.every(e=>e.done)){viewTranslations(!translationOpen);return;}
   await keyLoad;
   if(!hasKey(provider)){settings();return;}
-  const task={stop:false,provider,model:modelFor(provider)},start=pageNo-1,unfinished=[];
+  const task={stop:false,owner:paperSyncOwner(),provider,model:modelFor(provider)},start=pageNo-1,unfinished=[];
   job=task;viewTranslations(true);
   const order=rows.slice(start).concat(rows.slice(0,start));
   try{
@@ -763,7 +772,7 @@ async function translateAll(){
             while(e.layoutHints.length<e.zh.length)e.layoutHints.push(null);
             e.layoutHints.push(...hints);e.zh.push(...translated);e.done=e.zh.length===segs.length;e.issue='';
             if(job===task)renderTranslation(e);
-            await persistTranslation(e);
+            await persistTranslation(e,task.owner);
           }
         });
       }}catch(err){
@@ -772,7 +781,7 @@ async function translateAll(){
       }
       if(job!==task)return;
       if(e.zh.length===segs.length)e.done=true;
-      await persistTranslation(e);
+      await persistTranslation(e,task.owner);
       renderTranslation(e);updateTranslationAction();
     }
     if(job===task && !task.stop && unfinished.length)notice('第 '+unfinished.join('、')+' 页仍有片段未完成；其他页面已继续处理，点击继续翻译可补全。');
