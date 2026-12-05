@@ -4,6 +4,8 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
+from io import BytesIO
+from unittest.mock import Mock
 
 spec = importlib.util.spec_from_file_location('bridge', Path(__file__).parents[1] / 'codex-bridge/bridge.py')
 b = importlib.util.module_from_spec(spec)
@@ -11,6 +13,17 @@ spec.loader.exec_module(b)
 
 
 class BridgeTests(unittest.TestCase):
+    def test_preflight_has_no_body(self):
+        handler = object.__new__(b.Handler)
+        handler.headers = {'Origin': 'https://speraymer.github.io'}
+        handler.send_response = Mock()
+        handler.send_header = Mock()
+        handler.end_headers = Mock()
+        handler.wfile = BytesIO()
+        handler.reply(204, {})
+        handler.send_header.assert_any_call('Content-Length', '0')
+        self.assertEqual(handler.wfile.getvalue(), b'')
+
     def test_input_boundaries(self):
         for payload in [{'messages': []}, {'messages': [{'role': 'tool', 'content': 'x'}]},
                         {'messages': [{'role': 'user', 'content': []}]},

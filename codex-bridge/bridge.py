@@ -10,7 +10,7 @@ import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.0.0'
+VERSION = '1.0.1'
 PORT = 18771
 ALLOWED = {'https://speraymer.github.io', 'http://127.0.0.1:8000', 'http://localhost:8000'}
 LIMIT = 8 * 1024 * 1024
@@ -92,7 +92,7 @@ class Handler(BaseHTTPRequestHandler):
                 and self.headers.get('Origin') in ALLOWED)
 
     def reply(self, status, body):
-        data = json.dumps(body, ensure_ascii=False).encode()
+        data = b'' if status == 204 else json.dumps(body, ensure_ascii=False).encode()
         self.send_response(status)
         origin = self.headers.get('Origin')
         if origin in ALLOWED:
