@@ -4,6 +4,8 @@ import {queueRecord,pullRecords} from './paper-sync.js?v=3';
 import {api,paperSyncOwner} from './account.js?v=6';
 import {appendFigure} from './figures/attach.js';
 import {bindModelChoices} from './model-choices.js?v=7';
+import {takePairingLink} from './pairing-link.js';
+const installerPairingCode=takePairingLink();
 import {uploadShelf,shelfList,downloadShelf} from './cloud-shelf.js?v=4';
 import {mentionsPaper,shelfEvidence} from './shelf-reference.js';
 import {bindOrganizer} from './note-organizer.js?v=10';
@@ -142,7 +144,16 @@ function configFields() {
   $('key').required = false; $('configError').textContent = '';
   resetChoices();
 }
-async function settings() { await keyLoad; $('configProvider').value = provider; configFields(); $('style').value=styleChoice(); $('depth').value=localGet('reader.depth')||'learn'; $('preferences').value=localGet('reader.preferences')||''; $('settingDialog').showModal(); }
+async function settings(pairingCode) {
+  await keyLoad;
+  const pairing=typeof pairingCode==='string'?pairingCode:'';
+  $('configProvider').value=pairing?'codex':provider;
+  configFields();
+  if(pairing){$('key').value=pairing;$('rememberKey').checked=true;}
+  $('style').value=styleChoice(); $('depth').value=localGet('reader.depth')||'learn';
+  $('preferences').value=localGet('reader.preferences')||'';
+  $('settingDialog').showModal();
+}
 $('settings').onclick = settings;
 $('configProvider').onchange = configFields;
 $('forgetKey').onclick = async () => {
@@ -1212,4 +1223,5 @@ async function syncExistingBooks() {
   }
 }
 startup().then(async()=>{await accountReady;if(!doc && canSyncProgress() && !$('browserDialog').open) $('shelf').click();await syncExistingBooks();}).catch(()=>{});
+if(installerPairingCode)settings(installerPairingCode).catch(error=>notice(error.message));
 

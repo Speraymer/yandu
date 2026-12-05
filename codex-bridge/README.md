@@ -1,8 +1,12 @@
-# 研读 Codex 桥接 v1.1.0
+# 研读 Codex 桥接 v1.2.0
 
 这是运行在每位用户自己电脑上的开源适配器。使用 Codex 已登录的 ChatGPT 订阅，只监听 `127.0.0.1:18771`，不需要打开 Codex 桌面窗口。当前支持文字；模型和用量以订阅权限为准。
 
-## Windows 首次配置
+## Windows 一键安装（推荐）
+
+下载 [一键安装包](https://github.com/Speraymer/yandu/releases/download/v1.41.0/YanduGPTBridgeSetup.exe)，安装后登录自己的 GPT 订阅，点击「打开研读并配对」，在研读里确认设置。[完整安装说明](installer/README.md)。
+
+## 从源码配置
 
 1. 安装 Python 3.10+ 和支持 `exec --ignore-user-config` 的 Codex CLI，确保 `python`、`codex` 可从 PowerShell 运行。
 2. 下载并保留本目录全部文件。在此目录运行 `powershell -ExecutionPolicy Bypass -File .\install.ps1`。未登录时按 Codex 提示用自己的 ChatGPT 订阅登录；已使用 API Key 登录时需先手动运行 `codex login` 切换到 ChatGPT。
@@ -26,7 +30,7 @@
 
 思考强度可选，必须使用该模型支持的档位；省略时保留 Codex 默认行为。
 
-`POST /v1/models` 接受空 JSON 对象 `{}`，使用相同的配对鉴权与来源限制，通过 Codex app-server 的 `model/list` 返回当前账号的模型元数据：`id`、`display_name`、`is_default`、`supported_reasoning_efforts` 和 `default_reasoning_effort`。此请求不会发送学习材料或生成回答。更新已有桥接时替换本目录文件并重新启动，原配对码与 Codex 登录保留。
+`POST /v1/models` 接受空 JSON 对象 `{}`，使用相同的配对鉴权与来源限制，通过 Codex app-server 的 `model/list` 返回当前账号的模型元数据：`id`、`display_name`、`is_default`、`supported_reasoning_efforts` 和 `default_reasoning_effort`。此请求不会发送学习材料或生成回答。`GET /health` 返回服务标识、版本、忙碌状态和进程号；`POST /shutdown` 需要相同的本机配对鉴权，忙碌时拒绝停止。更新已有桥接时替换本目录文件并重新启动，原配对码与 Codex 登录保留。
 
 返回 OpenAI Chat Completions 的 `choices[0].message.content`。一次处理一个请求，忙碌返回 429；最大请求 8 MiB，执行超时 140 秒。不自动重试生成。研读论文页、课程页及本机 8000 端口开发环境允许访问；其他客户端须在源码 `ALLOWED` 中明确加入自己的网页来源，并发送对应 Origin。无来源、错误 Host 或错误配对码均拒绝。
 

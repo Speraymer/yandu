@@ -10,9 +10,10 @@ import subprocess
 import threading
 import queue
 import time
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.1.0'
+VERSION = '1.2.0'
 PORT = 18771
 ALLOWED = {'https://speraymer.github.io', 'http://127.0.0.1:8000', 'http://localhost:8000'}
 LOCAL_ORIGIN = f'http://127.0.0.1:{PORT}'
@@ -180,6 +181,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get('Host') not in {f'127.0.0.1:{PORT}', f'localhost:{PORT}'}:
             return self.reply(403, {})
+        if self.path == '/health':
+            return self.reply(200, {'service': 'yandu-codex-bridge', 'version': VERSION,
+                                    'busy': BUSY.locked(), 'pid': os.getpid()})
         if self.path == '/client':
             data = b'<!doctype html><meta charset="utf-8"><title>Yandu local bridge</title><script src="/client.js"></script>'
             content_type = 'text/html; charset=utf-8'
@@ -244,7 +248,7 @@ addEventListener('message', async event => {
         token = self.headers.get('Authorization', '')
         if not secrets.compare_digest(token, 'Bearer ' + self.server.token):
             return self.reply(401, {'error': {'message': '配对码不正确，请复制本机桥接的配对码。'}})
-        if self.path not in {'/v1/chat/completions', '/v1/models'}:
+        if self.path not in {'/v1/chat/completions', '/v1/models', '/shutdown'}:
             return self.reply(404, {})
         try:
             size = int(self.headers.get('Content-Length', '0'))
@@ -261,6 +265,10 @@ addEventListener('message', async event => {
         if not BUSY.acquire(blocking=False):
             return self.reply(429, {'error': {'message': '本机桥接正在回答其他问题，请稍后再试。'}})
         try:
+            if self.path == '/shutdown':
+                self.reply(200, {'stopped': True})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return
             self.reply(200, models(self.server.state) if self.path == '/v1/models'
                        else completion(payload, self.server.state))
         except subprocess.TimeoutExpired:
@@ -272,10 +280,16 @@ addEventListener('message', async event => {
 
 
 def main():
+    global PORT, LOCAL_ORIGIN
     parser = argparse.ArgumentParser()
     parser.add_argument('--show-code', action='store_true')
+    parser.add_argument('--data-dir', type=Path)
+    parser.add_argument('--port', type=int, default=PORT)
     args = parser.parse_args()
-    state = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'YanduCodexBridge'
+    if not 1 <= args.port <= 65535:
+        parser.error('invalid port')
+    PORT, LOCAL_ORIGIN = args.port, f'http://127.0.0.1:{args.port}'
+    state = args.data_dir or Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'YanduCodexBridge'
     state.mkdir(parents=True, exist_ok=True)
     code = state / 'pairing-code.txt'
     try:
@@ -290,8 +304,9 @@ def main():
     executable()
     server = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
     server.token, server.state = token, state
-    print(f'研读 Codex 桥接 v{VERSION} http://127.0.0.1:{PORT}', flush=True)
-    print(f'配对码保存在 {code}；请在研读 AI 设置选择 Codex 订阅并填写。', flush=True)
+    if sys.stdout is not None:
+        print(f'研读 Codex 桥接 v{VERSION} http://127.0.0.1:{PORT}', flush=True)
+        print(f'配对码保存在 {code}；请在研读 AI 设置选择 Codex 订阅并填写。', flush=True)
     server.serve_forever()
 
 
