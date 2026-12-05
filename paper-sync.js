@@ -1,4 +1,4 @@
-import {api,accountReady,paperSyncOwner} from './account.js?v=5';
+import {api,accountReady,paperSyncOwner} from './account.js?v=6';
 import {normalizeRecord} from './paper-record.js';
 import {mergePaperRecords} from './library.js?v=7';
 

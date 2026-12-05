@@ -1,8 +1,8 @@
-import {queueRecord,pullRecords} from './paper-sync.js';
-import {paperSyncOwner} from './account.js?v=5';
+import {queueRecord,pullRecords} from './paper-sync.js?v=2';
+import {api,paperSyncOwner} from './account.js?v=6';
 import {appendFigure} from './figures/attach.js';
 import {bindModelChoices} from './model-choices.js?v=4';
-import {uploadShelf,shelfList} from './cloud-shelf.js?v=2';
+import {uploadShelf,shelfList} from './cloud-shelf.js?v=3';
 import {bindOrganizer} from './note-organizer.js?v=7';
 import {onFileDrop} from './file-drop.js';
 import {enableClipSelection,renderClips,loadClips,saveClip} from './note-clips.js?v=2';
@@ -19,7 +19,7 @@ import {makeReadingPack,readReadingPack} from './reading-pack.js?v=4';
 import {contents} from './contents.js';
 import {classifyLayout,translatedBlocks} from './translation-layout.js';
 import {addVoiceInput} from './voice-input.js?v=1';
-import {accountReady,canSyncProgress,loadProgress,saveProgress} from './account.js?v=5';
+import {accountReady,canSyncProgress,loadProgress,saveProgress,onProgressResume,holdAnswer} from './account.js?v=6';
 import {getDocument, GlobalWorkerOptions, TextLayer} from './pdfjs/reader.mjs';
 const asset = path => new URL(path, import.meta.url).href;
 GlobalWorkerOptions.workerSrc = asset('./pdfjs/worker.mjs');
@@ -167,7 +167,15 @@ $('settingDialog').addEventListener('close', () => {$('key').value='';});
 const keyLoad=restoreKeys().then(status).catch(()=>notice('浏览器未能读取已保存的密钥，可在 AI 设置中填写。'));
 status();
 
-function go(n) {
+let scrollIntentUntil=0;
+function readingGesture(){scrollIntentUntil=performance.now()+1500;}
+for(const event of ['wheel','touchmove','pointerdown'])$('reading').addEventListener(event,readingGesture,{passive:true});
+document.addEventListener('keydown',e=>{
+  if(!e.target.closest?.('input,textarea,[contenteditable],dialog') && ['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key))readingGesture();
+});
+window.addEventListener('blur',()=>{scrollIntentUntil=0;});
+function go(n,user=true) {
+  if(user)readingGesture();else scrollIntentUntil=0;
   n = Math.max(1, Math.min(rows.length, Number(n) || 1));
   if(rows[n-1]) $('reading').scrollTop = rows[n-1].row.offsetTop - $('sheets').offsetTop;
   pageNo=n; $('page').value=n; status();
@@ -185,7 +193,7 @@ $('reading').addEventListener('scroll', () => {
     localSet('reader.page.'+paperId,String(visiblePage));
     const fraction=pagePosition(visiblePage);
     localSet('reader.position.'+paperId,visiblePage+' '+fraction);
-    saveProgress('paper',paperId,{page:visiblePage,position:fraction});
+    if(!document.hidden && performance.now()<scrollIntentUntil)saveProgress('paper',paperId,{page:visiblePage,position:fraction});
   }
   pageNo=visiblePage;
   if(document.activeElement!==$('page')) $('page').value=pageNo;
@@ -280,7 +288,7 @@ async function openPDF(file,name,knownId,progress) {
     } else if (remoteProgress===null) {
       const savedPage=Number(localGet('reader.page.'+id))||1;
       const savedFraction=Number((localGet('reader.position.'+id)||'').split(' ')[1])||0;
-      saveProgress('paper',id,{page:savedPage,position:Math.min(1,Math.max(0,savedFraction))});
+      saveProgress('paper',id,{page:savedPage,position:Math.min(1,Math.max(0,savedFraction))},true);
     }
     resetStudy(); doc=next;currentFile=file;paperId=id;paperTurns=turns.sort((a,b)=>a.time-b.time);tocPromise=null;
     setPaperControls(true);
@@ -292,7 +300,7 @@ async function openPDF(file,name,knownId,progress) {
     if ($('paperNotesDialog').open) $('paperNotesDialog').close();
     $('notes').value=localGet('reader.notes.'+doc.fingerprints[0])||'';$('noteStatus').textContent='更改自动保存在此浏览器。';
     pageNo=1; zoom=1;drawingWidth=0; $('pages').textContent=rows.length;$('page').max=rows.length;
-    $('sheets').replaceChildren(...rows.map(e=>e.row));layout();go(resumePage);
+    $('sheets').replaceChildren(...rows.map(e=>e.row));layout();go(resumePage,false);
     observer=new IntersectionObserver(items=>{
       for(const item of items){const entry=rows[Number(item.target.firstChild.dataset.page)-1];if(!entry||entry.row!==item.target)continue;
         entry.visible=item.isIntersecting;
@@ -433,7 +441,7 @@ function replayTurn(turn,target,legacyFirst=false){
   const citation=turn.replyQuote||(turn.thread==='main'?turn.quote:null);
   if(citation)user.querySelector(".msg-body").before(quoteBlock(citation));
   if(turn.quote && (turn.firstQuote ?? legacyFirst))user.querySelector(".msg-body").before(quoteBlock(turn.quote));
-  const reply=addMessage('assistant',turn.answer||turn.error||'未收到完整答复，可重新提问。',turn.model,target,turn.answer?turn.id:null);
+  const reply=addMessage('assistant',turn.answer||turn.error||(paperSyncOwner()?'暂未收到完整回复。另一台设备的回答同步后会自动显示。':'未收到完整答复，可重新提问。'),turn.model,target,turn.answer?turn.id:null);
   if(target===$('messages')) { tagMessage(user,turnPage(turn)); tagMessage(reply,turnPage(turn)); memoryLinks(reply,turn); }
   appendFigure(reply,turn.figure);
   if(turn.answer)saveNoteButton(reply,turn.source,turn.question,turn.answer);
@@ -462,12 +470,14 @@ async function ask(question,scope=$('scope').value,n=pageNo) {
   const field=$('question'),ref=doc,model=modelFor(provider);
   const quote=$('scope').value==='selection'?selected:null;
   const returnScope=scopeBeforeQuote;
+  const release=holdAnswer(),owner=paperSyncOwner();
   setBusy(true);let pending,turn,consumed=false;
   try {
     let material=await context(scope,n,rows,quote?[quote]:[]);
     if(doc!==ref)return;
     const label=scope==='all'?'你 · 全文':scope==='selection'?'你 · 引文与全文':'你 · 第 '+n+' 页';
     turn=newTurn('main',question,label,materialScope(scope,n,quote),quote);
+    turnOwners.set(turn,owner);
     turn.chatPage = scope==='all' ? 0 : scope==='page' ? n : quote?.from || turnPage(paperTurns.find(t=>t.id===quote?.turnId)) || n;
     const main = paperTurns.filter(t=>t.thread==='main' && t.paper===turn.paper);
     const previous = recentMessages(main.filter(t=>turnPage(t)===turn.chatPage));
@@ -503,7 +513,7 @@ async function ask(question,scope=$('scope').value,n=pageNo) {
       }
     }
   }
-  finally{setBusy(false);}
+  finally{setBusy(false);release();}
 }
 $('composer').onsubmit=e=>{e.preventDefault();ask($('question').value.trim())};
 $('question').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();$('composer').requestSubmit();}};
@@ -942,7 +952,7 @@ function openThread(quote,id=crypto.randomUUID(),turns=[]){
   const sizeHint=el('span','size-hint','拖动右下角调整大小');box.append(sizeHint);
   const line=document.createElementNS('http://www.w3.org/2000/svg','line');$('leaders').append(line);
   const marks=(quote.boxes||[]).map(p=>{const mark=el('i','quote-mark');Object.assign(mark.style,{left:p.x*100+'%',top:p.y*100+'%',width:p.w*100+'%',height:p.h*100+'%'});return {mark,n:p.n};});
-  const f={id,box,quote,line,marks,jump,voice,previous:recentMessages(turns),resize:new ResizeObserver(scheduleAnchors)};threads.add(f);f.resize.observe(box);
+  const f={id,box,log,send,excerpt,quote,line,marks,jump,voice,previous:recentMessages(turns),resize:new ResizeObserver(scheduleAnchors)};threads.add(f);f.resize.observe(box);
   f.attach=value=>{
     f.replyQuote=value;extra.replaceChildren();extra.hidden=!value;
     if(value){
@@ -1005,6 +1015,7 @@ function openThread(quote,id=crypto.randomUUID(),turns=[]){
     if(!hasKey(provider)){settings();return;}
     const cited=f.replyQuote,firstQuote=!excerpt.hidden;
     const turn=newTurn(id,q,'你',materialScope('selection',quote.from,quote),quote);
+    const release=holdAnswer();
     send.disabled=true;input.value='';const user=addMessage('user',q,'你',log,turn.id);
     if(cited){user.querySelector(".msg-body").before(quoteBlock(cited));f.attach(null);}
     if(firstQuote){user.querySelector(".msg-body").before(quoteBlock(quote));excerpt.hidden=true;}
@@ -1031,7 +1042,7 @@ function openThread(quote,id=crypto.randomUUID(),turns=[]){
         if(!input.value&&!f.replyQuote){input.value=q;if(cited)f.attach(cited);}
       }
     }
-    finally{send.disabled=false;}
+    finally{send.disabled=false;release();}
   };
   refreshAnchors();input.focus();
   return box;
@@ -1051,16 +1062,63 @@ function setPaperControls(ready){
   if(ready)$('emptyShelf').hidden=true;
 }
 $('firstOpen').onclick=()=>$('file').click();
+onProgressResume('paper',()=>paperId,(id,remote)=>{
+  if(paperId!==id || !rows[remote.page-1])return;
+  go(remote.page,false);
+  const rect=rows[remote.page-1].row.getBoundingClientRect();
+  $('reading').scrollTop+=rect.top+rect.height*remote.position-readingMarker();
+  localSet('reader.page.'+id,String(remote.page));
+  localSet('reader.position.'+id,remote.page+' '+remote.position);
+});
+let checkingTurns=false,checkedPaper='',checkedSignature='';
+async function refreshPaperTurns(){
+  const id=paperId,owner=paperSyncOwner(),serial=loadSerial;
+  if(checkingTurns || !owner || !id || busy || document.hidden || [...threads].some(f=>f.send.disabled))return;
+  const active=()=>id===paperId && serial===loadSerial && owner===paperSyncOwner() &&
+    !busy && ![...threads].some(f=>f.send.disabled);
+  checkingTurns=true;
+  try {
+    const {signature}=await api('/api/paper-records/'+id+'?check=1');
+    if(!active() || (checkedPaper===owner+id && signature===checkedSignature))return;
+    await pullRecords(id,rows.length);
+    const incoming=await loadSaved('turns',id);
+    if(!active())return;
+    const byId=new Map(paperTurns.map(t=>[t.id,t])),changed=new Set();
+    for(const turn of incoming){
+      const old=byId.get(turn.id);
+      if(!old || (!old.answer && (turn.answer || (!old.error && turn.error)))){
+        byId.set(turn.id,turn);changed.add(turn.thread);
+      }
+    }
+    if(changed.size){
+      paperTurns=[...byId.values()].sort((a,b)=>a.time-b.time);
+      if(changed.has('main')){
+        const log=$('messages'),top=log.scrollTop,atEnd=top+log.clientHeight>=log.scrollHeight-10;
+        log.replaceChildren();restoreChat();status();log.scrollTop=atEnd?log.scrollHeight:top;
+      }
+      for(const f of threads)if(changed.has(f.id)){
+        const turns=paperTurns.filter(t=>t.thread===f.id);
+        f.log.replaceChildren();turns.forEach((t,i)=>replayTurn(t,f.log,i===0));
+        f.previous=recentMessages(turns);f.excerpt.hidden=turns.some(t=>t.answer);
+      }
+    }
+    checkedPaper=owner+id;checkedSignature=signature;
+  } catch { /* The next foreground check retries after a network interruption. */ }
+  finally{checkingTurns=false;}
+}
+for(const event of ['focus','online','pageshow'])window.addEventListener(event,refreshPaperTurns);
+document.addEventListener('visibilitychange',refreshPaperTurns);
+setInterval(refreshPaperTurns,15000);
 async function syncExistingBooks() {
   await accountReady;
   if (!canSyncProgress()) return;
   for (const book of await shelf()) {
-    const remote=await loadProgress('paper',book.id);
+    const remote=await loadProgress('paper',book.id,false);
     if (remote!==null) continue;
     const savedPage=Number(localGet('reader.page.'+book.id))||1;
     const savedFraction=Number((localGet('reader.position.'+book.id)||'').split(' ')[1])||0;
     saveProgress('paper',book.id,
-      {page:savedPage,position:Math.min(1,Math.max(0,savedFraction))});
+      {page:savedPage,position:Math.min(1,Math.max(0,savedFraction))},true);
   }
 }
 startup().then(async()=>{await accountReady;if(!doc && canSyncProgress() && !$('browserDialog').open) $('shelf').click();await syncExistingBooks();}).catch(()=>{});

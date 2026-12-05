@@ -1,3 +1,4 @@
+import {commitProgress} from './progress-write.js';
 import {paperRecords} from './paper-records.js';
 import {shelfRequest} from './shelf.js';
 const encoder = new TextEncoder();
@@ -128,9 +129,10 @@ async function handle(request, env) {
     }
     const value = await body(request);
     if (!validProgress(kind,value.data)) return error('进度数据无效。');
-    await env.DB.prepare('INSERT INTO progress (user_id,kind,item_id,data,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id,kind,item_id) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at')
-      .bind(user.id,kind,id,JSON.stringify(value.data),now).run();
-    return reply({ok:true,updatedAt:now});
+    if(value.base!=null && (!Number.isSafeInteger(value.base)||value.base<0))return error('进度版本无效。');
+    const saved=await commitProgress(env.DB,user.id,kind,id,value.data,value.base,now);
+    if(!saved)return error('另一设备已更新阅读进度，请读取最新进度。',409);
+    return reply({ok:true,updatedAt:saved.updated_at});
   }
   return error('接口不存在。',404);
 }

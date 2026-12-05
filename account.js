@@ -80,6 +80,7 @@ function selectRoute() {
   return route;
 }
 export async function api(path,options={}) {
+  const sentToken=token;
   const headers = {'Content-Type':options.body instanceof Blob?'application/octet-stream':'application/json',...(token ? {Authorization:'Bearer '+token} : {})};
   let response,value;
   try {
@@ -90,7 +91,7 @@ export async function api(path,options={}) {
     throw Error('连接云端失败或超时，请检查网络后重试。');
   }
   if (!response.ok) {
-    if (response.status===401 && path!=='/api/login' && path!=='/api/register') {
+    if (response.status===401 && sentToken===token && sentToken===localStorage.getItem(tokenKey) && path!=='/api/login' && path!=='/api/register') {
       token='';localStorage.removeItem(tokenKey);setAccount(null);
     }
     const failure = Error(value.error || '云端请求失败。');
@@ -100,9 +101,31 @@ export async function api(path,options={}) {
   return value;
 }
 
+let answersInFlight=0,reloadFor=null;
+export function holdAnswer(){
+  answersInFlight++;
+  let done=false;
+  return ()=>{
+    if(done)return;
+    done=true;
+    answersInFlight--;
+    if(!answersInFlight && reloadFor && reloadFor===localStorage.getItem(tokenKey))location.reload();
+  };
+}
+function restoreAfterLogin(nextToken){
+  reloadFor=nextToken;
+  if(!answersInFlight)location.reload();
+  else message('已登录。当前回答保存后会恢复云端进度。');
+}
+window.addEventListener('storage',event=>{
+  if(event.key!==tokenKey)return;
+  if(event.newValue){restoreAfterLogin(event.newValue);return;}
+  reloadFor=null;token='';setAccount(null);
+});
+
 $('accountForm').onsubmit = async event => {
   event.preventDefault();
-  const submit=$('accountSubmit');submit.disabled=true;message('正在处理…');
+  const submit=$('accountSubmit');if(submit.disabled)return;submit.disabled=true;message('正在处理…');
   try {
     const result=await api('/api/'+action,{method:'POST',body:JSON.stringify({username:$('accountName').value,password:$('accountPassword').value})});
     token=result.token;localStorage.setItem(tokenKey,token);
@@ -110,19 +133,23 @@ $('accountForm').onsubmit = async event => {
     if (result.canSync) localStorage.setItem('yandu.progress.loginAt',String(Date.now()));
     setAccount({username:result.username,canSync:result.canSync});
     message(result.canSync?'已登录，正在读取云端进度。':'已登录，此账号的进度保存在本机。');
-    if (result.canSync) location.reload();
+    if (result.canSync) restoreAfterLogin(token);
   } catch (failure) { message(failure.message); }
   finally { submit.disabled=false; }
 };
 $('accountLogout').onclick = async () => {
+  const before=token;
   try { await api('/api/logout',{method:'POST'}); } catch { /* Local logout still clears the token. */ }
-  token='';localStorage.removeItem(tokenKey);setAccount(null);message('已退出登录。');
+  if(before!==token || (localStorage.getItem(tokenKey) && before!==localStorage.getItem(tokenKey)))return;
+  reloadFor=null;token='';localStorage.removeItem(tokenKey);setAccount(null);message('已退出登录。');
 };
 
 export const accountReady = (async () => {
   if (!token) { showAccount();return null; }
-  try { const result=await api('/api/session');setAccount(result);return result; }
+  const before=token;
+  try { const result=await api('/api/session');if(before===token && before===localStorage.getItem(tokenKey))setAccount(result);return account; }
   catch (failure) {
+    if(before!==token || before!==localStorage.getItem(tokenKey))return account;
     if (failure.status!==401) {
       try { const cached=JSON.parse(localStorage.getItem(accountKey));if (cached?.username) setAccount(cached); }
       catch { /* No cached account. */ }
@@ -146,11 +173,17 @@ function readPending(key) {
 }
 function scheduleFlush() {
   clearTimeout(flushTimer);
-  flushTimer=setTimeout(flushPending,900);
+  flushTimer=setTimeout(flushPending,200);
 }
-export function saveProgress(kind,id,data) {
+const revisions=new Map();
+const writer=crypto.randomUUID();
+export function saveProgress(kind,id,data,initial=false) {
   if (!account?.canSync || !/^[0-9a-f]{64}$/.test(id)) return;
-  try { localStorage.setItem(pendingKey(kind,id),JSON.stringify({data,time:Date.now()})); }
+  if(!paperSyncOwner())return;
+  const key=pendingKey(kind,id);
+  if(initial && readPending(key))return;
+  const base=initial?0:revisions.get(key)??0;
+  try { localStorage.setItem(key,JSON.stringify({data,base,writer})); }
   catch { message('本机存储空间不足，进度尚未排入云端同步。');return; }
   showAccount();
   scheduleFlush();
@@ -174,33 +207,84 @@ async function flushQueue() {
       if (!pending) continue;
       try {
         const path='/api/progress/'+match[1]+'/'+match[2];
-        let upload=true;
-        if (pending.time<=Number(localStorage.getItem('yandu.progress.loginAt'))) {
-          try { await api(path); upload=false; }
-          catch (failure) { if (failure.status!==404) throw failure; }
+        if(!paperSyncOwner() || token!==ownerToken || localStorage.getItem(key)!==raw)continue;
+        let saved;
+        try {
+          saved=await api(path,{method:'PUT',body:JSON.stringify({data:pending.data,base:pending.base??0})});
+        } catch(failure){
+          if(failure.status!==409)throw failure;
+          if(token!==ownerToken)return;
+          const latest=readPending(key);
+          if(latest && (latest.base??0)===(pending.base??0))localStorage.removeItem(key);
+          window.dispatchEvent(new CustomEvent('yandu-progress-conflict',{detail:{kind:match[1],id:match[2]}}));
+          continue;
         }
-        if (token!==ownerToken) return;
-        if (localStorage.getItem(key)!==raw) continue;
-        if (upload) await api(path,{method:'PUT',body:JSON.stringify({data:pending.data})});
-        if (localStorage.getItem(key)===raw) localStorage.removeItem(key);
+        if(token!==ownerToken)return;
+        const latest=readPending(key);
+        if(localStorage.getItem(key)===raw)localStorage.removeItem(key);
+        else if(latest?.writer===pending.writer && latest.base===pending.base){
+          latest.base=saved.updatedAt;localStorage.setItem(key,JSON.stringify(latest));scheduleFlush();
+        }
+        if(pending.writer===writer && (revisions.get(key)??0)===(pending.base??0))revisions.set(key,saved.updatedAt);
       } catch { message('云端暂不可用，进度已保存在此浏览器，联网后重试。');break; }
     }
 }
 window.addEventListener('online',flushPending);
+window.addEventListener('blur',flushPending);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushPending();});
 setInterval(flushPending,30000);
 
-export async function loadProgress(kind,id) {
+export async function loadProgress(kind,id,observe=true) {
   await accountReady;
   if (!account?.canSync || !/^[0-9a-f]{64}$/.test(id)) return undefined;
   const key=pendingKey(kind,id), pending=readPending(key);
   if (pending) {
     await flushPending();
-    if (localStorage.getItem(key)) return pending.data;
+    const queued=readPending(key);
+    if(queued){
+      if(observe && !revisions.has(key))revisions.set(key,queued.base??0);
+      return queued.data;
+    }
   }
-  try { return (await api('/api/progress/'+kind+'/'+id)).data; }
-  catch (failure) { if (failure.status===404) return null;message(failure.message);return undefined; }
+  const owner=token;
+  try {
+    const remote=await api('/api/progress/'+kind+'/'+id);
+    if(token!==owner || !paperSyncOwner())return undefined;
+    if(observe){
+      if(remote.updatedAt<(revisions.get(key)??0))return undefined;
+      revisions.set(key,remote.updatedAt);
+    }
+    return remote.data;
+  } catch (failure) {
+    if(failure.status===404){if(observe && !revisions.has(key))revisions.set(key,0);return null;}
+    message(failure.message);return undefined;
+  }
 }
 export function paperSyncOwner(){
   return account?.canSync && token && token===localStorage.getItem(tokenKey) ? account.username : null;
 }
 export function canSyncProgress() { return !!account?.canSync; }
+
+export function onProgressResume(kind,current,apply){
+  let timer,sequence=0;
+  async function refresh(id,request){
+    await accountReady;
+    if(!paperSyncOwner())return;
+    const key=pendingKey(kind,id),owner=token;
+    if(readPending(key)){await flushPending();if(readPending(key))return;}
+    const remote=await api('/api/progress/'+kind+'/'+id);
+    if(request!==sequence || current()!==id || owner!==token || !paperSyncOwner() ||
+       readPending(key) || remote.updatedAt<=(revisions.get(key)??0))return;
+    revisions.set(key,remote.updatedAt);
+    await apply(id,remote.data);
+  }
+  function schedule(event){
+    const id=current();
+    if(!id || document.hidden || (event.detail?.kind && (event.detail.kind!==kind || event.detail.id!==id)))return;
+    clearTimeout(timer);
+    const request=++sequence;
+    timer=setTimeout(()=>refresh(id,request).catch(e=>{if(e.status!==404)message(e.message);}),0);
+  }
+  for(const name of ['focus','online','pageshow','yandu-progress-conflict'])window.addEventListener(name,schedule);
+  document.addEventListener('visibilitychange',schedule);
+}
