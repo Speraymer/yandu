@@ -44,15 +44,21 @@ test('Tongji model discovery uses the entered key and the university endpoint', 
   assert.deepEqual(await tongjiModels('test-only'),['org/model']);
 });
 
-test('subscription bridge uses the local pairing code and text-only course context', async t=>{
-  t.mock.method(globalThis,'fetch',async (url,opts)=>{
-    assert.equal(url,'http://127.0.0.1:18771/v1/chat/completions');
-    assert.equal(opts.headers.Authorization,'Bearer local-pairing-only');
-    const payload=JSON.parse(opts.body);
-    assert.equal(payload.model,'default');
-    assert.equal(typeof payload.messages.at(-1).content,'string');
-    return Response.json({choices:[{message:{content:'桥接成功'}}]});
-  });
-  await configureKey('codex','local-pairing-only');
-  assert.deepEqual(await complete({provider:'codex',model:'default',question:'问题',context:'课件',course:true,image:'data:image/png;base64,AA=='}),{answer:'桥接成功'});
+test('subscription bridge validates the local message source and sends text-only course context', async t=>{
+  const previous={window:globalThis.window,document:globalThis.document};
+  let receive;
+  const frame={hidden:false,contentWindow:{postMessage(data,origin){
+    assert.equal(origin,'http://127.0.0.1:18771');
+    assert.equal(data.token,'local-pairing-only');
+    assert.equal(typeof data.payload.messages.at(-1).content,'string');
+    receive({origin:'https://evil.test',source:frame.contentWindow,data:{type:'yandu-codex-response',id:data.id,status:200,body:{choices:[{message:{content:'untrusted'}}]}}});
+    receive({origin,source:frame.contentWindow,data:{type:'yandu-codex-response',id:data.id,status:200,body:{choices:[{message:{content:'桥接成功'}}]}}});
+  }},remove(){}};
+  globalThis.window={addEventListener(type,fn){receive=fn;},removeEventListener(){}};
+  globalThis.document={createElement(){return frame;},body:{append(){queueMicrotask(()=>frame.onload());}}};
+  t.mock.method(globalThis,'fetch',()=>assert.fail('parent page must not make a cross-origin fetch'));
+  try {
+    await configureKey('codex','local-pairing-only');
+    assert.deepEqual(await complete({provider:'codex',model:'default',question:'问题',context:'课件',course:true,image:'data:image/png;base64,AA=='}),{answer:'桥接成功'});
+  } finally {globalThis.window=previous.window;globalThis.document=previous.document;}
 });

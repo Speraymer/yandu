@@ -10,9 +10,10 @@ import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.0.1'
+VERSION = '1.0.2'
 PORT = 18771
 ALLOWED = {'https://speraymer.github.io', 'http://127.0.0.1:8000', 'http://localhost:8000'}
+LOCAL_ORIGIN = f'http://127.0.0.1:{PORT}'
 LIMIT = 8 * 1024 * 1024
 BUSY = threading.Lock()
 
@@ -84,12 +85,45 @@ def completion(payload, state):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.headers.get('Host') not in {f'127.0.0.1:{PORT}', f'localhost:{PORT}'}:
+            return self.reply(403, {})
+        if self.path == '/client':
+            data = b'<!doctype html><meta charset="utf-8"><title>Yandu local bridge</title><script src="/client.js"></script>'
+            content_type = 'text/html; charset=utf-8'
+        elif self.path == '/client.js':
+            script = '''const allowed = ALLOWED_ORIGINS;
+addEventListener('message', async event => {
+  if (!allowed.includes(event.origin) || event.source !== parent || event.data?.type !== 'yandu-codex-request') return;
+  const {id, payload, token} = event.data;
+  let status = 502, body;
+  try {
+    const response = await fetch('/v1/chat/completions', {method:'POST',
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+      body:JSON.stringify(payload),signal:AbortSignal.timeout(145000)});
+    status = response.status;
+    body = await response.json();
+  } catch { body = {error:{message:'本机桥接连接失败，请检查后台服务与网络。'}}; }
+  event.source.postMessage({type:'yandu-codex-response',id,status,body},event.origin);
+});'''
+            data = script.replace('ALLOWED_ORIGINS', json.dumps(sorted(ALLOWED))).encode('utf-8')
+            content_type = 'text/javascript; charset=utf-8'
+        else:
+            return self.reply(404, {})
+        self.send_response(200)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(data)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors " + ' '.join(sorted(ALLOWED)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def log_message(self, *_):
         pass  # Do not log study material or pairing secrets.
 
     def permitted(self):
         return (self.headers.get('Host') in {f'127.0.0.1:{PORT}', f'localhost:{PORT}'}
-                and self.headers.get('Origin') in ALLOWED)
+                and self.headers.get('Origin') in ALLOWED | {LOCAL_ORIGIN})
 
     def reply(self, status, body):
         data = b'' if status == 204 else json.dumps(body, ensure_ascii=False).encode()

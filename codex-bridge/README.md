@@ -1,4 +1,4 @@
-# 研读 Codex 桥接 v1.0.1
+# 研读 Codex 桥接 v1.0.2
 
 这是运行在每位用户自己电脑上的开源适配器。使用 Codex 已登录的 ChatGPT 订阅，只监听 `127.0.0.1:18771`，不需要打开 Codex 桌面窗口。当前支持文字；模型和用量以订阅权限为准。
 
@@ -13,6 +13,8 @@
 配对码只用于访问本机桥接，不是 OpenAI 凭据。代码保存在当前用户的 `%LOCALAPPDATA%\YanduCodexBridge\pairing-code.txt`；不要分享。可用 `python bridge.py --show-code` 再次查看。订阅凭据由 Codex 管理，不提供给研读网页。
 
 取消自动启动：将 Windows 启动文件夹内 `YanduCodexBridge.vbs` 改名为 `YanduCodexBridge.vbs.disabled`，并停止对应的 `python bridge.py` 进程。重新运行安装程序可恢复。安装程序修改已有启动项前会备份。
+
+网页通过本机通信页面连接桥接，双向校验来源；配对码仍由本机接口验证。直接调用接口的方式保持不变。
 
 ## 接口
 

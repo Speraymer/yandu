@@ -1,6 +1,7 @@
 import {figurePrompt,splitFigure} from './figures/spec.js';
 import {pptTeaching} from './easier-ppt.js';
 import {loadKeys, storeKey, removeKey} from './saved-keys.js';
+import {bridgeCompletion} from './codex-transport.js';
 
 const services = {
   codex: 'http://127.0.0.1:18771/v1/chat/completions',
@@ -122,6 +123,7 @@ export function testTongjiModel(model,input) {
 }
 
 async function sendCompletion(provider,payload,key,withImage) {
+  if(provider==='codex')return bridgeCompletion(payload,key);
   let response;
   try {
     response = await fetch(services[provider], {

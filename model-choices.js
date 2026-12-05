@@ -1,4 +1,4 @@
-import {tongjiModels, testTongjiModel} from './model-api.js?v=16';
+import {tongjiModels, testTongjiModel} from './model-api.js?v=17';
 
 export function bindModelChoices(provider) {
   const el=id=>document.getElementById(id);
