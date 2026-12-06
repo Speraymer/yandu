@@ -25,16 +25,16 @@ test('same-size run-in headings split from body without changing any translated 
   assert.equal(structureAnnotations(JSON.stringify([{id:'2-2',kind:'body',paragraph:true}]),[records[1]],[]).get('2-2').blocks[0].end,records[1].zh.length);
 });
 
-test('reject missing or duplicate IDs, invented headings, skipped levels and altered or dropped text',()=>{
+test('reject missing or duplicate IDs, invented text, invalid roles and dropped text',()=>{
   for(const value of [annotated.slice(1),[annotated[0],annotated[0],annotated[2]],
     annotated.map((r,i)=>i===1?{...r,blocks:r.blocks.slice(0,1)}:r),
     annotated.map((r,i)=>i===0?{...r,blocks:[{...r.blocks[0],text:'新标题'}]}:r),
-    annotated.map((r,i)=>i===1?{...r,blocks:[{text:records[i].zh,kind:'body',paragraph:true}]}:r)]){
-    assert.throws(()=>structureAnnotations(JSON.stringify(value),records,sections),/结构标定/);
+    annotated.map((r,i)=>i===1?{...r,blocks:[{text:records[i].zh,kind:'invalid',paragraph:true}]}:r)]){
+    assert.throws(()=>structureAnnotations(JSON.stringify(value),records,sections),{name:'StructureFormatError'});
   }
-  for(const list of [[{...sections[0],id:'99-1'}],[{...sections[0],text:'不存在'}],[{...sections[0],level:2}],
-    [sections[0],{...sections[1],level:3}],[sections[0],sections[0]]]){
-    assert.throws(()=>structureOutline(JSON.stringify({sections:list}),records),/结构标定/);
+  for(const list of [[{...sections[0],id:'99-1'}],[{...sections[0],text:'不存在'}],[{...sections[0],level:0}],
+    [sections[0],{...sections[1],level:'wrong'}],[sections[0],sections[0]]]){
+    assert.throws(()=>structureOutline(JSON.stringify({sections:list}),records),{name:'StructureFormatError'});
   }
   assert.equal(cleanLayoutHint({structureVersion:1,blocks:[{start:1,end:3,kind:'body',paragraph:true}]},'abc').blocks,undefined);
 });
@@ -46,9 +46,68 @@ test('first read the whole document, then annotate with its outline and publish 
   }});
   assert.equal(calls.length,2);
   assert.equal(JSON.parse(calls[0].context).document.length,3);
-  assert.deepEqual(JSON.parse(calls[1].context).sections,sections);
+  assert.deepEqual(JSON.parse(calls[1].context).sections.map(({id,text,level})=>({id,text,level})),sections);
   assert(hasStructure({...pages[0],layoutHints:result[0]}));
   assert.equal(pages[0].layoutHints,undefined);
+});
+
+test('normalize whitespace and heading punctuation, sort outline anchors and collapse skipped levels',()=>{
+  const outline=structureOutline('结果如下：\n```json\n'+JSON.stringify({sections:[
+    {...sections[2],level:'4'}, {...sections[0],level:2}, {...sections[1],text:'基于学习的3D重建',level:4}
+  ]})+'\n```',records);
+  assert.deepEqual(outline.map(s=>s.level),[1,2,2]);
+  assert.equal(outline[1].text,'基于学习的 3D 重建。');
+  const hints=structureAnnotations(JSON.stringify(records.map(r=>({id:r.id,kind:'body',paragraph:true}))),records,outline);
+  assert.deepEqual(hints.get('2-2').blocks.map(b=>b.kind),['heading','body']);
+  const spaced=structuredClone(annotated);spaced[1].blocks[0].text='基于学习的3D重建。';
+  const split=structureAnnotations(JSON.stringify({annotations:spaced}),records,outline).get('2-2');
+  assert.equal(split.blocks.map(b=>records[1].zh.slice(b.start,b.end)).join(''),records[1].zh);
+});
+
+test('repair missing annotations only and retain the valid first response',async()=>{
+  const calls=[];
+  const result=await analyzeStructure(pages,{request:async input=>{
+    const context=JSON.parse(input.context);calls.push(context);
+    if(context.document)return reply({sections});
+    return reply(context.targets.filter((r,i)=>calls.length!==2||i===0).map(r=>({id:r.id,kind:'body',paragraph:true})));
+  }});
+  assert.deepEqual(calls[2].targets.map(r=>r.id),['2-2','2-3']);
+  assert(hasStructure({...pages[0],layoutHints:result[0]}));
+});
+
+test('resume after a service failure without repeating the whole-document read or completed batches',async()=>{
+  const doc=[{n:1,done:true,zh:Array.from({length:40},(_,i)=>'译文'+i),
+    segments:Array.from({length:40},(_,i)=>({text:'Source '+i})),lines:Array.from({length:40},()=>({}))}];
+  let checkpoint,calls=0;
+  await assert.rejects(analyzeStructure(doc,{onCheckpoint:value=>{checkpoint=structuredClone(value);},request:async input=>{
+    calls++;const context=JSON.parse(input.context);
+    if(context.document)return reply({sections:[]});
+    if(calls===3)throw Error('service failed');
+    return reply(context.targets.map(r=>({id:r.id,kind:'body',paragraph:true})));
+  }}),/service failed/);
+  assert.equal(calls,3);assert.equal(checkpoint.annotations.length,16);
+  const completed=new Set(checkpoint.annotations.map(([id])=>id));
+  const result=await analyzeStructure(doc,{checkpoint,request:async input=>{
+    const context=JSON.parse(input.context);assert.equal(context.document,undefined);
+    assert(context.targets.every(r=>!completed.has(r.id)));
+    return reply(context.targets.map(r=>({id:r.id,kind:'body',paragraph:true})));
+  }});
+  assert(hasStructure({...doc[0],layoutHints:result[0]}));
+  const changed=structuredClone(doc);changed[0].zh[0]='更新的译文';let overview=false;
+  await analyzeStructure(changed,{checkpoint,request:async input=>{
+    const context=JSON.parse(input.context);
+    if(context.document){overview=true;return reply({sections:[]});}
+    return reply(context.targets.map(r=>({id:r.id,kind:'body',paragraph:true})));
+  }});
+  assert(overview);
+});
+
+test('repeated invalid data is bounded and reports the source location without publishing a layout',async()=>{
+  let calls=0;
+  await assert.rejects(analyzeStructure(pages,{request:async()=>{
+    calls++;return calls===1?reply({sections}):reply([]);
+  }}),error=>error.name==='StructureFormatError'&&error.message.includes('第 2 页，片段 1'));
+  assert.equal(calls,4);assert.equal(pages[0].layoutHints,undefined);
 });
 
 test('multi-batch failure or pause never publishes partial annotations and never retries a model request',async()=>{

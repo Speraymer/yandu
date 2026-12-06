@@ -1,5 +1,5 @@
 import {reviewDocument,reviewLines} from './translation-review.js?v=2';
-import {analyzeStructure,hasStructure,translationPriority} from './translation-structure.js';
+import {analyzeStructure,hasStructure,translationPriority} from './translation-structure.js?v=2';
 import {queueRecord,pullRecords} from './paper-sync.js?v=3';
 import {api,paperSyncOwner} from './account.js?v=6';
 import {appendFigure} from './figures/attach.js';
@@ -763,12 +763,13 @@ function saveNoteButton(reply,source,question,answer){
 }
 function cacheKey(e){return 'reader.align.3.'+e.fingerprint+'.'+e.n;}
 function restoreTranslations(saved){
+  try{structureCheckpoint=JSON.parse(localGet('reader.structure.1.'+paperId));}catch{structureCheckpoint=null;}
   const byPage=new Map(saved.map(v=>[v.page,v]));
   for(const e of rows){
     try{const db=byPage.get(e.n),legacy=JSON.parse(localGet(cacheKey(e)));
       const value=(!db||(legacy?.zh && translationPriority(legacy)>translationPriority(db)))?legacy:db;
       if(Array.isArray(value?.zh)){
-      e.zh=value.zh;e.done=value.done===true;e.layoutHints=value.layoutHints||[];
+      e.zh=value.zh;e.done=value.done===true;e.layoutHints=value.layoutHints||[];e.structureIssue=structureCheckpoint?.error||'';
       if(value===legacy)persistTranslation(e);
     }}catch{}
   }
@@ -784,12 +785,12 @@ function updateTranslationAction(){
   const done=rows.filter(e=>e.done).length;
   const started=rows.some(e=>e.zh?.length||e.issue||e.done);
   const ready=done===rows.length&&done&&rows.every(hasStructure);
-  $('translate').textContent=job?(job.stop?'正在暂停…':job.phase==='structure'?'暂停解析':'暂停翻译 '+done+'/'+rows.length):ready?'全文已译':done===rows.length&&done?'解析全文结构':started?'继续翻译 '+done+'/'+rows.length:'一键翻译全文';
-  $('translate').title='全文翻译后，模型通读原文和译文，解析章节层级并逐段标定，再生成排版。翻译和结构解析均使用当前模型的 API 额度。暂停后保留译文；结构标定全部校验通过后保存，解析中断后需重新解析。';
+  $('translate').textContent=job?(job.stop?'正在暂停…':job.phase==='structure'?'暂停解析':'暂停翻译 '+done+'/'+rows.length):ready?'全文已译':done===rows.length&&done?(structureCheckpoint?.version?'继续解析结构':'解析全文结构'):started?'继续翻译 '+done+'/'+rows.length:'一键翻译全文';
+  $('translate').title='全文翻译后，模型通读原文和译文，解析章节层级并逐段标定，再生成排版。翻译和结构解析均使用当前模型的 API 额度。已完成的解析批次会保存在本机，中断后继续；模型遗漏或格式错误时只补缺失片段，单批最多补两次，网络或服务失败不自动重试。';
   $('translationView').hidden=!translationOpen&&!rows.some(e=>e.zh?.length||e.done);
   $('translationView').textContent=translationOpen?'收起译文':'展开译文';
 }
-let reviewJob;
+let reviewJob,structureCheckpoint=null;
 function reviewTranslations(){
   const entries=rows;
   if(reviewJob?.entries===entries)return reviewJob.promise;
@@ -881,6 +882,12 @@ async function translateAll(){
       if(job!==task||task.stop)return;
       const entries=rows;
       const hints=await analyzeStructure(entries.map(e=>({n:e.n,zh:e.zh,segments:e.segments,lines:e.reviewLines})),{
+        checkpoint:structureCheckpoint,
+        onCheckpoint:async value=>{
+          if(job!==task)return;
+          structureCheckpoint=value;
+          if(!localSet('reader.structure.1.'+paperId,JSON.stringify(value)))notice('解析进度未能保存到本机，关闭页面前请留意。');
+        },
         request:input=>complete({provider:task.provider,model:task.model,history:[],...input}),
         shouldStop:()=>job!==task||task.stop,
         onProgress:status=>{task.status=status;if(job===task)entries.forEach(renderTranslation);}
@@ -889,12 +896,17 @@ async function translateAll(){
       entries.forEach((e,i)=>{e.layoutHints=hints[i];e.structureIssue='';});
       for(const e of entries)await persistTranslation(e,task.owner);
       if(job!==task)return;
+      structureCheckpoint=null;localSet('reader.structure.1.'+paperId,'');
       entries.forEach(renderTranslation);
       notice('全文结构已解析，译文排版已生成并保存。');
     }
     if(job===task && !task.stop && unfinished.length)notice('第 '+unfinished.join('、')+' 页仍有片段未完成；其他页面已继续处理，点击继续翻译可补全。');
   }catch(err){if(job===task){
-    if(task.phase==='structure'){rows.forEach(e=>{e.structureIssue='结构解析未完成，译文已保留。';});notice(err.message);}
+    if(task.phase==='structure'){
+      rows.forEach(e=>{e.structureIssue=err.message;});
+      structureCheckpoint={...structureCheckpoint,error:err.message};
+      localSet('reader.structure.1.'+paperId,JSON.stringify(structureCheckpoint));notice(err.message);
+    }
     else{const e=rows[task.page-1];if(e){e.issue=err.message;renderTranslation(e);}notice('翻译停在第 '+task.page+' 页：'+err.message);}
   }}
   finally{if(job===task){job=null;rows.forEach(renderTranslation);updateTranslationAction();}}
