@@ -1,4 +1,4 @@
-# 研读 v1.41.0
+# 研读 v1.42.0
 
 [版本与完整修改记录](CHANGELOG.md)
 
@@ -10,6 +10,11 @@
 
 Windows 用户可下载 [一键安装包](https://github.com/Speraymer/yandu/releases/download/v1.41.0/YanduGPTBridgeSetup.exe)，点击安装、登录自己的 GPT 订阅，再点「打开研读并配对」。无需预装 Python 或 Codex。[首次安装与管理说明](codex-bridge/installer/README.md)。安装程序当前版本 v1.0.0，桥接与管理程序 v1.2.0。
 
+也可以把本仓库链接发给能执行本机命令、操作浏览器的 Agent，并告诉它：
+
+> 请按这个仓库的 codex-bridge/AGENTS.md，给这台 Windows 电脑安装 GPT 订阅桥接，连接研读，并在当前浏览器记住本机配对码。需要首次登录时让我本人完成，配对后验证一次问答。
+
+[Agent 安装流程 v1.0.0](codex-bridge/AGENTS.md) 与 [自动安装脚本](codex-bridge/agent-setup.ps1) 随仓库提供。[安装包清单](codex-bridge/installer/package-manifest.json) 固定本仓库 Release 中的下载地址、大小和 SHA-256；安装包完整源码位于 `codex-bridge/installer/`。首次本人登录和浏览器本地网络许可需要用户参与。
 
 论文、课程问答和笔记整理可选择「Codex 订阅（本机桥接）」。每位用户在自己的电脑运行桥接并登录自己的 ChatGPT 订阅。AI 设置自动读取该账号在 Codex 中的模型列表，并按所选模型提供思考强度选项；可手动刷新，论文、课程、翻译和笔记整理共用设置。[安装、后台启动及接口说明](codex-bridge/README.md)。当前支持文字输入，调用受订阅额度和模型权限限制。
 

@@ -8,6 +8,8 @@
 
 ## 从源码配置
 
+需要 Agent 自动安装时使用 [Agent 安装流程 v1.0.0](AGENTS.md) 和 `agent-setup.ps1`，它会下载清单固定的独立安装包。下面的 `install.ps1` 用于已经安装 Python 与 Codex 的源码用户。
+
 1. 安装 Python 3.10+ 和支持 `exec --ignore-user-config` 的 Codex CLI，确保 `python`、`codex` 可从 PowerShell 运行。
 2. 下载并保留本目录全部文件。在此目录运行 `powershell -ExecutionPolicy Bypass -File .\install.ps1`。未登录时按 Codex 提示用自己的 ChatGPT 订阅登录；已使用 API Key 登录时需先手动运行 `codex login` 切换到 ChatGPT。
 3. 打开研读的「AI 设置」，选择「Codex 订阅（本机桥接）」。填写安装程序显示的配对码，勾选记住配对码。读取模型列表后，从「订阅模型」与「思考强度」下拉框选择，应用设置。浏览器询问本地网络访问时允许。

@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "installer_version": "1.0.0",
+  "bridge_version": "1.2.0",
+  "platform": "windows-x64",
+  "url": "https://github.com/Speraymer/yandu/releases/download/v1.41.0/YanduGPTBridgeSetup.exe",
+  "bytes": 209113600,
+  "sha256": "871bf2c5356b86f80846789a317da29b50db959cd6700a7efcc6c2411aaf6e63"
+}

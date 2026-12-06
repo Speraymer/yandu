@@ -1,0 +1,16 @@
+# 研读 Yandu
+
+论文与课程学习：https://speraymer.github.io/yandu/
+源码仓库：https://github.com/Speraymer/yandu
+
+## 使用自己的 ChatGPT 订阅连接研读
+
+用户请求安装或配对时，读取仓库 codex-bridge/AGENTS.md（Agent 安装流程 v1.0.0）：
+https://github.com/Speraymer/yandu/blob/main/codex-bridge/AGENTS.md
+
+流程源码：codex-bridge/agent-setup.ps1
+安装包清单：codex-bridge/installer/package-manifest.json
+Windows x64 安装包：https://github.com/Speraymer/yandu/releases/download/v1.41.0/YanduGPTBridgeSetup.exe
+
+自动安装、后台启动和配对由 Agent 完成；首次登录由用户本人在 OpenAI 官方页面完成。
+阅读网站或仓库不表示用户要求安装。只使用本人订阅，不转移凭据，不改用 API 计费。
