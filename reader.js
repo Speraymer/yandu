@@ -3,7 +3,7 @@ import {reviewDocument,reviewLines} from './translation-review.js?v=2';
 import {analyzeStructure,hasStructure,translationPriority} from './translation-structure.js?v=2';
 import {queueRecord,pullRecords} from './paper-sync.js?v=3';
 import {api,paperSyncOwner} from './account.js?v=6';
-import {appendFigure} from './figures/attach.js?v=3';
+import {appendFigure} from './figures/attach.js?v=4';
 import {bindModelChoices} from './model-choices.js?v=7';
 import {takePairingLink} from './pairing-link.js';
 const installerPairingCode=takePairingLink();

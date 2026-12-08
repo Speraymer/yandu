@@ -19,3 +19,14 @@ test('anchors at screen edges produce finite, bounded label rectangles',()=>{
  const anchors=[{x:-20,y:0,width:110,height:24},{x:500,y:240,width:90,height:24}];
  for(const r of layout(anchors,360,240))assert(Number.isFinite(r.x)&&r.x>=0&&r.x+r.width<=360&&r.y>=0&&r.y+r.height<=240);
 });
+
+test('animated anchors keep fixed labels until explicit arrangement or a viewport resize',()=>{
+ const fixed=context.window.createYanduLabelLayout();
+ const a=[{x:100,y:100,width:85,height:24}],b=[{x:600,y:250,width:85,height:24}];
+ const first=fixed(a,760,400),moving=fixed(b,760,400);
+ assert.equal(first,moving);
+ const arranged=fixed(b,760,400,[],true);
+ assert.notEqual(arranged,first);assert.notEqual(arranged[0].x,first[0].x);
+ const resized=fixed(b,360,240);
+ assert.notEqual(resized,arranged);assert(resized[0].x+resized[0].width<=360);
+});

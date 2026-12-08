@@ -19,3 +19,15 @@ window.layoutYanduLabels=function(anchors,width,height,obstacles=[]){
  }
  return placed;
 };
+
+// Keep the reading positions stable while geometry moves. Only explicit layout changes release them.
+window.createYanduLabelLayout=function(){
+ let saved,widthBefore,heightBefore;
+ return function(anchors,width,height,obstacles=[],reset=false){
+  if(reset||!saved||saved.length!==anchors.length||width!==widthBefore||height!==heightBefore){
+   saved=window.layoutYanduLabels(anchors,width,height,obstacles);
+   widthBefore=width;heightBefore=height;
+  }
+  return saved;
+ };
+};

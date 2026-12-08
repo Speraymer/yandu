@@ -6,7 +6,7 @@ window.drawYanduScene=function(root,spec,result,options={}){
  article{background:#fcfcf8;border:1px solid #cbd6d0;padding:clamp(12px,2vw,24px);border-radius:14px}
  h3{font-size:clamp(18px,2vw,28px);line-height:1.3}p{color:#42585d}
  canvas{height:${options.large?'clamp(300px,56vh,760px)':'clamp(240px,28vh,340px)'};cursor:grab;background:#eef2ef}canvas:active{cursor:grabbing}
- .scene-wrap{position:relative}.labels{position:absolute;inset:0;overflow:hidden;pointer-events:none}.callouts{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.callouts line{stroke:#718f85;stroke-width:1;opacity:.7}.callouts circle{fill:#597c71}.label-detail{position:absolute;max-width:300px;padding:9px 12px;background:#fffef8;border:1px solid #8da69b;border-radius:5px;color:#173c35;font-size:13px;line-height:1.6;pointer-events:auto;z-index:5;max-height:calc(100% - 12px);overflow:auto;white-space:pre-wrap;box-shadow:0 4px 12px #173c351a}.label-detail[hidden]{display:none}.scene-label{position:absolute;max-width:150px;background:#fffef5b8;border:0;padding:2px 5px;border-radius:3px;font:12px/1.4 system-ui;color:#173c35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:auto;cursor:help;margin:0;min-height:24px}.scene-label:hover,.scene-label:focus-visible,.scene-label[aria-expanded=true]{background:#fffef5;outline:1px solid #557f70;outline-offset:1px}.scene-link{color:#365e65;font-size:11px;background:#eff5f0a8}.scene-label.scene-angle{color:#8b401d;font-weight:650}.stages{display:flex;gap:6px;flex-wrap:wrap}.stages button[aria-pressed=true]{background:#245e52;color:white}.legend{margin:10px 0}.legend small{background:#e7eee9;padding:3px 8px;border-radius:5px;font-size:14px}
+ .scene-wrap{position:relative}.labels{position:absolute;inset:0;overflow:hidden;pointer-events:none}.callouts{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.callouts line{stroke:#718f85;stroke-width:1;opacity:.7}.callouts circle{fill:#597c71}.label-detail{position:absolute;max-width:300px;padding:9px 12px;background:#fffef8;border:1px solid #8da69b;border-radius:5px;color:#173c35;font-size:13px;line-height:1.6;pointer-events:auto;z-index:5;max-height:calc(100% - 12px);overflow:auto;white-space:pre-wrap;box-shadow:0 4px 12px #173c351a}.label-detail[hidden]{display:none}.scene-label{position:absolute;max-width:150px;background:#fffef5b8;border:0;padding:2px 5px;border-radius:3px;font:12px/1.4 system-ui;color:#173c35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:auto;cursor:help;margin:0;min-height:24px}.scene-label:hover,.scene-label:focus-visible,.scene-label[aria-expanded=true]{background:#fffef5;outline:1px solid #557f70;outline-offset:1px}.scene-link{color:#365e65;font-size:11px;background:#eff5f0a8}.scene-label.scene-angle{color:#8b401d;font-weight:650;min-width:96px;text-align:center;font-variant-numeric:tabular-nums}.stages{display:flex;gap:6px;flex-wrap:wrap}.stages button[aria-pressed=true]{background:#245e52;color:white}.legend{margin:10px 0}.legend small{background:#e7eee9;padding:3px 8px;border-radius:5px;font-size:14px}
  button,a{display:inline-block;padding:6px 12px;margin:6px 6px 6px 0;background:white;color:#155c58;border:1px solid #9fbab1;border-radius:6px;font:inherit;cursor:pointer;text-decoration:none}
  label{font-weight:650}input{accent-color:#19675c}small{font-size:14px}
  `;
@@ -49,8 +49,8 @@ window.drawYanduScene=function(root,spec,result,options={}){
  const val=el('small'),play=el('button','播放'),reset=el('button','重播');box.append(label,val,play,reset,el('small',spec.scope));
  const step=el('p');step.setAttribute('aria-live','polite');box.insertBefore(step,label);
  const stages=el('div');stages.className='stages';const stageButtons=[0,50,100].map((value,i)=>{const b=el('button',['起点','中间','结果'][i]);b.type='button';b.onclick=()=>{stop();slider.value=String(value);draw();};stages.append(b);return b;});box.insertBefore(stages,step);
- const home=el('button','复位视角');reset.after(home);
- const hint=el('small','拖动画面旋转，滚轮缩放；名称用引线对应对象，悬停或点击可展开说明。');canvas.after(hint);
+ const home=el('button','复位视角'),arrange=el('button','整理标注');reset.after(home);home.after(arrange);arrange.title='按当前视角重新安排标注；播放和旋转时文字位置保持固定';arrange.onclick=()=>{resetLabels=true;draw();};
+ const hint=el('small','拖动画面旋转，滚轮缩放；文字位置固定，引线跟随对象；需要重新摆放时点「整理标注」。悬停或点击可展开说明。');canvas.after(hint);
  const eq9=spec.example==='pings-eq9' && meshes.length===2 && spec.items[0].role==='input' && spec.items[1].role==='output';
  let updateExample;
  if(eq9){
@@ -97,14 +97,15 @@ window.drawYanduScene=function(root,spec,result,options={}){
  const angleLine=pair?new THREE.Line(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xbc683b})):null;
  const angleLabel=pair?sceneLabel('交会角','scene-angle'):null;if(angleLine)scene.add(angleLine);
  const labels=meshes.map((_,i)=>{const sprite=new THREE.Object3D();scene.add(sprite);projectedLabels.push(sceneLabel(spec.items[i].label));return sprite;});
- let az=.43,alt=.36,playing=false,raf=0,last=0,disposed=false,zoom=1;
+ let az=.43,alt=.36,playing=false,raf=0,last=0,disposed=false,zoom=1,resetLabels=false;
+ const stableLabels=window.createYanduLabelLayout();
  const bounds=new THREE.Box3();
  spec.items.forEach((o,i)=>[o.start,result.mid[i],o.end].forEach(v=>{
   for(const sign of [-1,1])bounds.expandByPoint(new THREE.Vector3(...v.slice(0,3).map((x,k)=>x+sign*v[k+3]/2)));
  }));
  const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3());
 
- home.onclick=()=>{az=.43;alt=.36;zoom=1;draw();};
+ home.onclick=()=>{az=.43;alt=.36;zoom=1;resetLabels=true;draw();};
  function draw(){
    const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;
    renderer.setSize(w,h,false);const ar=w/h;
@@ -130,7 +131,7 @@ window.drawYanduScene=function(root,spec,result,options={}){
    meshes.forEach(m=>{m.updateWorldMatrix(true,false);const r=new THREE.Box3().setFromObject(m),points=[];for(const x of [r.min.x,r.max.x])for(const y of [r.min.y,r.max.y])for(const z of [r.min.z,r.max.z])points.push(screen(new THREE.Vector3(x,y,z)));const xs=points.map(p=>p.x),ys=points.map(p=>p.y);obstacles.push({x:Math.min(...xs)-5,y:Math.min(...ys)-5,width:Math.max(...xs)-Math.min(...xs)+10,height:Math.max(...ys)-Math.min(...ys)+10,weight:5});});
    links.forEach(l=>{const a=screen(meshes[l.from].position),b=screen(meshes[l.to].position);for(let k=0;k<=12;k++){const f=k/12;obstacles.push({x:a.x+(b.x-a.x)*f-4,y:a.y+(b.y-a.y)*f-4,width:8,height:8,weight:3});}});
    const entries=labelEntries.filter(e=>anchors.has(e.node)).sort((a,b)=>a.priority-b.priority);
-   const positions=window.layoutYanduLabels(entries.map(e=>({...anchors.get(e.node),width:e.node.offsetWidth,height:e.node.offsetHeight,previous:e.position})),w,h,obstacles);
+   const positions=stableLabels(entries.map(e=>({...anchors.get(e.node),width:e.node.offsetWidth,height:e.node.offsetHeight,previous:e.position})),w,h,obstacles,resetLabels);resetLabels=false;
    entries.forEach((entry,i)=>{const p=positions[i],a=anchors.get(entry.node),endX=Math.max(p.x,Math.min(p.x+p.width,a.x)),endY=Math.max(p.y,Math.min(p.y+p.height,a.y));entry.position=p;entry.node.style.left=p.x+'px';entry.node.style.top=p.y+'px';for(const [key,value] of Object.entries({x1:a.x,y1:a.y,x2:endX,y2:endY}))entry.line.setAttribute(key,value);entry.dot.setAttribute('cx',a.x);entry.dot.setAttribute('cy',a.y);});
    if(activeLabel)positionDetail(activeLabel);
    stageButtons.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===(t<.25?0:t<.75?1:2))));
