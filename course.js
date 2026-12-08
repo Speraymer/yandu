@@ -1,3 +1,4 @@
+import {bindRequestStats} from './request-stats.js';
 import {appendFigure} from './figures/attach.js?v=2';
 import {bindModelChoices} from './model-choices.js?v=7';
 import {uploadShelf,shelfList} from './cloud-shelf.js?v=3';
@@ -16,9 +17,10 @@ import {courseContext, courseHistory, pageTurns, recallTurns} from './course-con
 import {readSlides} from './course-import.js?v=pdfcompat1';
 import {formatMessage} from './answer.js?v=6';
 import {addVoiceInput} from './voice-input.js?v=1';
-import {supportsCourseImage, selectedProvider, defaultModel, restoreKeys, configureKey, forgetKey, hasKey, remembersKey, complete} from './model-api.js?v=19';
+import {supportsCourseImage, selectedProvider, defaultModel, restoreKeys, configureKey, forgetKey, hasKey, remembersKey, complete} from './model-api.js?v=20';
 
 const $ = id => document.getElementById(id);
+bindRequestStats($('requestStats'));
 addVoiceInput($('question'), $('send'));
 function node(tag, text, cls) {
   const el = document.createElement(tag);
@@ -462,7 +464,7 @@ function drawChat() {
     }
     user.append(node('div',t.question,'msg-body')); log.append(user);
     const reply = node('article','','msg assistant'), body = node('div','','msg-body');
-    if(t.answer) reply.dataset.turnId=t.id;
+    reply.dataset.turnId=t.id;
     formatMessage(body,t.answer || t.error || (pending.get(chatKey()) === t.id ? '正在回答…' : '本次提问未收到完整回复。'),() => null);
     reply.append(node('div',t.model,'msg-role'),body); log.append(reply); appendFigure(reply,t.figure);
     if (t.memory?.length) {
@@ -616,7 +618,8 @@ action('composer','submit', async e => {
     try {
       const prompt=quote?'选中的本页原文：\n'+quote+'\n\n问题：'+question:question;
       const result = await complete({figures:true,course:true, provider:service, model:turn.model, question:prompt,
-        context, history:courseHistory(history,id,turn.deck,turn.page), image:image ? await dataUrl(image) : null});
+        context, history:courseHistory(history,id,turn.deck,turn.page), image:image ? await dataUrl(image) : null,
+        onProgress:value=>{if(project?.id!==id||chatKey()!==key)return;const body=$('messages').querySelector('.assistant[data-turn-id="'+turn.id+'"] .msg-body');if(body)body.textContent=value.text?value.text+(value.phase==='figure'?'\n\n正在生成配套图解…':''):'模型正在分析材料…';}});
       Object.assign(turn,result);
     } catch(err) { turn.error = err.message; }
     await saveTurn(turn);

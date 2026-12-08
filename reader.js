@@ -1,3 +1,4 @@
+import {bindRequestStats} from './request-stats.js';
 import {reviewDocument,reviewLines} from './translation-review.js?v=2';
 import {analyzeStructure,hasStructure,translationPriority} from './translation-structure.js?v=2';
 import {queueRecord,pullRecords} from './paper-sync.js?v=3';
@@ -16,7 +17,7 @@ import {recallTurns} from './course-context.js?v=4';
 import {localGet,localSet} from './reader-storage.js';
 import {segmentsFor, bindParts} from './alignment.js?v=2';
 import {translateBatch} from './translation.js';
-import {selectedProvider, defaultModel, configureKey, complete, hasKey, remembersKey, restoreKeys, forgetKey} from './model-api.js?v=19';
+import {selectedProvider, defaultModel, configureKey, complete, hasKey, remembersKey, restoreKeys, forgetKey} from './model-api.js?v=20';
 import {selectedAnswer,answerRange,visibleAnswerPoint} from './answer-quotes.js?v=6';
 import {formatMessage} from './answer.js?v=6';
 import {shelf,loadFile,rememberBook,loadSaved,savePage,saveTurn,mergeBook} from './library.js?v=8';
@@ -29,6 +30,7 @@ import {getDocument, GlobalWorkerOptions, TextLayer} from './pdfjs/reader.mjs';
 const asset = path => new URL(path, import.meta.url).href;
 GlobalWorkerOptions.workerSrc = asset('./pdfjs/worker.mjs');
 const $ = id => document.getElementById(id);
+bindRequestStats($('requestStats'));
 addVoiceInput($('question'), $('send'));
 const el = (tag, cls, value) => {
   const node = document.createElement(tag);
@@ -475,14 +477,20 @@ function restoreChat(){
   for(const turn of main)replayTurn(turn,$('messages'));
 
 }
-async function chatRequest(q, material, previous, currentPageOnly=false){
+function streamedReply(pending,value){
+  const body=pending.querySelector('.msg-body');if(!body)return;
+  if(value.text)body.textContent=value.text+(value.phase==='figure'?'\n\n正在生成配套图解…':'');
+  else if(value.phase==='thinking')body.textContent='模型正在分析材料…';
+}
+async function chatRequest(q, material, previous, currentPageOnly=false,onProgress){
   const active=paperId,owner=paperSyncOwner(),name=$('title').textContent;
-  const local=(await shelf().catch(()=>[])).filter(book=>mentionsPaper(q,book.name));
+  const localTask=shelf().catch(()=>[]);
   let remote=[];
   if(owner){
     try{remote=(await api('/api/shelf/paper')).files.filter(file=>mentionsPaper(q,file.name));}
     catch{notice('云端书架暂时无法读取，本次仅查询本机书架。');}
   }
+  const local=(await localTask).filter(book=>mentionsPaper(q,book.name));
   const matches=local.map(book=>({book}));
   for(const file of remote){
     if(!local.some(book=>book.name===file.name))matches.push({file});
@@ -521,7 +529,7 @@ async function chatRequest(q, material, previous, currentPageOnly=false){
       '\n引用其他论文请写《论文名》p.页码。历史提问用来说明读者问过什么，历史回答中的结论请对照原文核实。';
   }
   if(active!==paperId || owner!==paperSyncOwner())throw Error('论文或账号已切换，请重新提问。');
-  return complete({figures:true,provider,model:modelFor(provider),question:teachingQuestion(q),context:material,history:previous.slice(-8)});
+  return complete({figures:true,provider,model:modelFor(provider),question:teachingQuestion(q),context:material,history:previous.slice(-8),onProgress});
 }
 async function ask(question,scope=$('scope').value,n=pageNo) {
   if(busy||!doc||!question.trim())return;
@@ -556,7 +564,7 @@ async function ask(question,scope=$('scope').value,n=pageNo) {
     }
     if(field.value.trim()===question)field.value='';
     pending=tagMessage(addMessage('assistant','正在阅读原文…',model),turn.chatPage);
-    const result=await chatRequest(question,material,previous,scope==='page');
+    const result=await chatRequest(question,material,previous,scope==='page',value=>{if(doc===ref)streamedReply(pending,value);});
     Object.assign(turn,result);await storeTurn(turn);
     if(doc!==ref)return;
     pending.remove();const reply=addMessage('assistant',result.answer,model,$('messages'),turn.id);
@@ -1140,7 +1148,7 @@ function openThread(quote,id=crypto.randomUUID(),turns=[]){
       if(!threads.has(f) || paperId!==turn.paper)return;
       const material=await context('all',null,rows,[quote,cited]);
       if(!threads.has(f) || paperId!==turn.paper)return;
-      const result=await chatRequest(q,material,f.previous);
+      const result=await chatRequest(q,material,f.previous,false,value=>{if(threads.has(f))streamedReply(pending,value);});
       Object.assign(turn,result);await storeTurn(turn);
       if(!threads.has(f))return;
       pending.remove();const msg=addMessage('assistant',result.answer,label,log,turn.id);

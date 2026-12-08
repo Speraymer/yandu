@@ -63,3 +63,10 @@ test('a local slide question stays local even when other pages and chats share t
   assert.match(comparison,/旧页 CACHE/);
   assert.doesNotMatch(comparison,/后页 CACHE/);
 });
+
+test('quoted full-deck context does not repeat its pages as related excerpts',()=>{
+ const deck={project:'a',id:'one',name:'讲义.pdf',texts:['第一页完整证据','第二页完整证据'],learned:[false,false]};
+ const value=courseContext({id:'a',name:'课程'},[deck],'one',2,'和上一页对比',true);
+ assert.equal(value.split('第一页完整证据').length-1,1);
+ assert.equal(value.split('第二页完整证据').length-1,1);
+});

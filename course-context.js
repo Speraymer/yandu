@@ -47,6 +47,7 @@ export function courseContext(project, decks, deckId, page, question, quoted=fal
   const targets = referencedPages(question,page);
   const related = [];
   for (const d of own) {
+    if (quoted && d.id===deckId) continue;
     if (named.length && !named.includes(d)) continue;
     if (overview && !named.length && !/整门|全课|整套/.test(question) && d.id !== deckId) continue;
     d.texts.forEach((text,i) => {
