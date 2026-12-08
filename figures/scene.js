@@ -119,7 +119,7 @@ window.drawYanduScene=function(root,spec,result,options={}){
    const screen=point=>{const v=point.clone().project(cam);return {x:(v.x+1)*w/2,y:(1-v.y)*h/2};};
    const anchors=new Map();function project(node,point){anchors.set(node,screen(point));}
    meshes.forEach((m,i)=>project(projectedLabels[i],m.position));
-   links.forEach(l=>{const a=meshes[l.from].position,b=meshes[l.to].position,d=b.clone().sub(a),length=d.length();l.line.visible=length>.001;if(l.kind==='arrow'){l.line.position.copy(a);if(length>.001){l.line.setDirection(d.normalize());l.line.setLength(length,Math.min(.17,length*.2),Math.min(.09,length*.1));}}else{l.line.geometry.setFromPoints([a,b]);if(l.kind==='dashed')l.line.computeLineDistances();}project(l.label,a.clone().add(b).multiplyScalar(.5).add(new THREE.Vector3(0,.18,0)));});
+   links.forEach(l=>{const a=meshes[l.from].position,b=meshes[l.to].position,d=b.clone().sub(a),length=d.length();l.line.visible=length>.001;if(l.kind==='arrow'){l.line.position.copy(a);if(length>.001){l.line.setDirection(d.normalize());l.line.setLength(length,Math.min(.17,length*.2),Math.min(.09,length*.1));}}else{l.line.geometry.setFromPoints([a,b]);if(l.kind==='dashed')l.line.computeLineDistances();}project(l.label,a.clone().add(b).multiplyScalar(.5));});
    if(pair){
      const origin=meshes[pair[0].to].position,a=meshes[pair[0].from].position.clone().sub(origin),b=meshes[pair[1].from].position.clone().sub(origin),radius=Math.min(.8,a.length()*.3,b.length()*.3);a.normalize();b.normalize();
      const theta=Math.acos(THREE.MathUtils.clamp(a.dot(b),-1,1)),points=[];
