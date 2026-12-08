@@ -1,4 +1,4 @@
-import {validFigure} from './spec.js';
+import {validFigure} from './spec.js?v=2';
 (async()=>{
  const key=location.hash.slice(1);
  try{

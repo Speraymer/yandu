@@ -1,4 +1,4 @@
-import {validFigure} from './figures/spec.js';
+import {validFigure} from './figures/spec.js?v=2';
 import {cleanLayoutHint} from './translation-structure.js';
 const magic = new TextEncoder().encode('YANDU01\n');
 // Magic, big-endian JSON byte length, SHA-256 of JSON, UTF-8 JSON, original PDF.

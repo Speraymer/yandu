@@ -1,4 +1,4 @@
-import {appendFigure} from './figures/attach.js';
+import {appendFigure} from './figures/attach.js?v=2';
 import {bindModelChoices} from './model-choices.js?v=7';
 import {uploadShelf,shelfList} from './cloud-shelf.js?v=3';
 import {slideLinkLayer} from './course-links.js';
@@ -16,7 +16,7 @@ import {courseContext, courseHistory, pageTurns, recallTurns} from './course-con
 import {readSlides} from './course-import.js?v=pdfcompat1';
 import {formatMessage} from './answer.js?v=6';
 import {addVoiceInput} from './voice-input.js?v=1';
-import {supportsCourseImage, selectedProvider, defaultModel, restoreKeys, configureKey, forgetKey, hasKey, remembersKey, complete} from './model-api.js?v=18';
+import {supportsCourseImage, selectedProvider, defaultModel, restoreKeys, configureKey, forgetKey, hasKey, remembersKey, complete} from './model-api.js?v=19';
 
 const $ = id => document.getElementById(id);
 addVoiceInput($('question'), $('send'));

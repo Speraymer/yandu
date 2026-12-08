@@ -1,4 +1,4 @@
-import {readingData} from './reading-pack.js?v=5';
+import {readingData} from './reading-pack.js?v=6';
 import {translationPriority} from './translation-structure.js';
 
 export function normalizeRecord(paper,value,pages=100000){

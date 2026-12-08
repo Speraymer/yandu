@@ -1,4 +1,4 @@
-import {validFigure} from './figures/spec.js';
+import {validFigure} from './figures/spec.js?v=2';
 import {validateLinks} from './course-links.js';
 import {courseSnapshot, storeCourseCopy, projects} from './course-store.js?v=7';
 import {loadClips, saveClip} from './note-clips.js?v=3';

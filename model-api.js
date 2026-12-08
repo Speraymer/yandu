@@ -1,4 +1,4 @@
-import {figurePrompt,splitFigure} from './figures/spec.js';
+import {figurePrompt,splitFigure} from './figures/spec.js?v=2';
 import {pptTeaching} from './easier-ppt.js';
 import {loadKeys, storeKey, removeKey} from './saved-keys.js';
 import {bridgeCompletion,bridgeModels} from './codex-transport.js?v=2';
