@@ -1,0 +1,13 @@
+.active-model-picker{display:flex;align-items:center;gap:8px;padding:2px 0 8px;color:var(--muted);font-size:11px}
+.active-model-picker select{flex:1;min-width:0;max-width:100%;border:1px solid var(--line);border-radius:6px;background:var(--page);color:var(--ink);padding:5px 7px;font:inherit}
+#settingDialog{width:min(650px,90vw);max-height:90vh;overflow-y:auto}
+.model-library{margin-top:16px;padding:14px;border:1px solid var(--line);border-radius:9px;background:var(--page)}
+.model-library-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.model-library h3{font-size:14px;margin:0}.model-library-head button{border:1px solid var(--line);padding:5px 10px}
+#savedModels{display:grid;gap:6px;max-height:240px;overflow-y:auto}
+.saved-model{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:7px;background:var(--panel)}
+.saved-model[data-active=true]{border-color:var(--primary,var(--purple));box-shadow:inset 3px 0 var(--primary,var(--purple))}
+.saved-model strong,.saved-model small,.saved-model code{display:block;overflow-wrap:anywhere}
+.saved-model strong{font-size:13px}.saved-model small{font-size:11px;margin:4px 0}.saved-model code{font-size:11px;color:var(--muted)}
+.saved-model button{padding:5px 8px;font-size:12px}.saved-model button:disabled{opacity:.55}
+#apiBaseUrl{font-family:ui-monospace,monospace}#apiBaseUrl+p{font-weight:400;margin:0}

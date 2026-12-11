@@ -1,4 +1,4 @@
-import {tongjiModels, testTongjiModel, codexModels, hasKey} from './model-api.js?v=18';
+import {apiModels, testApiModel, codexModels, hasKey} from './model-api.js?v=21';
 import {localGet,localSet} from './reader-storage.js';
 
 export const effortNames={none:'关闭',minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'很高',max:'最高',ultra:'极限（自动分派任务）'};
@@ -7,7 +7,7 @@ export function modelEfforts(catalog,model) {
   return {values:item?.supported_reasoning_efforts || [],defaultValue:item?.default_reasoning_effort || ''};
 }
 
-export function bindModelChoices(provider) {
+export function bindModelChoices(provider,connection=()=>({scope:provider.value}),getEffort=()=>undefined) {
   const el=id=>document.getElementById(id);
   const list=el('modelChoices'), key=el('key'), model=el('model');
   const load=el('loadModels'), test=el('testModel'), status=el('modelStatus');
@@ -16,7 +16,7 @@ export function bindModelChoices(provider) {
   let version=0;
   function renderEfforts() {
     const supported=modelEfforts(catalog,model.value);
-    const saved=localGet('reader.reasoning.codex.'+model.value);
+    const saved=getEffort() ?? localGet('reader.reasoning.codex.'+model.value);
     effort.replaceChildren(...supported.values.map(value=>new Option((effortNames[value] || value)+(value===supported.defaultValue?'（模型默认）':''),value)));
     if(!supported.values.length)effort.add(new Option(saved ? (effortNames[saved] || saved)+'（已保存）' : '使用 Codex 默认设置',saved || ''));
     effort.value=supported.values.includes(saved)?saved:supported.defaultValue || saved || '';
@@ -29,7 +29,7 @@ export function bindModelChoices(provider) {
     subscription.disabled=true;
     bridgeStatus.textContent='正在读取当前订阅的模型…';
     try {
-      const items=await codexModels(key.value.trim());
+      const items=await codexModels(key.value.trim(),connection().scope);
       if(request!==version)return;
       catalog=items;
       const current=model.value, defaultModel=catalog.find(item=>item.is_default);
@@ -67,14 +67,14 @@ export function bindModelChoices(provider) {
     const remember=el('rememberKey') || el('remember');
     remember.parentElement.lastChild.textContent=bridge?'在此浏览器记住配对码':'在此浏览器记住密钥';
     if(bridge)el('keyHelp').textContent='复制桥接安装程序提供的配对码。配对码仅用于访问本机服务。';
-    el('tongjiSettings').hidden=provider.value!=='tongji';
-    list.replaceChildren(new Option('可直接填写上方模型名称',''));
+    el('tongjiSettings').hidden=bridge;
+    list.replaceChildren(new Option('可直接填写上方实际模型 ID',''));
     list.disabled=true;
     load.disabled=false;
     test.disabled=false;
     status.textContent='';
     if(bridge && event?.type!=='input')queueMicrotask(()=>{
-      if(el('settingDialog').open && (key.value.trim() || hasKey('codex')))loadSubscription();
+      if(el('settingDialog').open && (key.value.trim() || hasKey(connection().scope)))loadSubscription();
     });
   }
   async function run(action) {
@@ -85,8 +85,8 @@ export function bindModelChoices(provider) {
     finally { if(request===version)load.disabled=test.disabled=false; }
   }
   load.onclick=()=>run(async current=>{
-    status.textContent='正在读取同济模型列表…';
-    const ids=await tongjiModels(key.value.trim());
+    status.textContent='正在读取此 API 的模型列表…';
+    const ids=await apiModels(provider.value,key.value.trim(),connection());
     if(!current())return;
     list.replaceChildren(new Option('选择可用模型',''),...ids.map(id=>new Option(id,id)));
     list.value=ids.includes(model.value)?model.value:'';
@@ -109,7 +109,7 @@ export function bindModelChoices(provider) {
     const id=model.value.trim();
     if(!id)throw Error('请先填写或选择模型。');
     status.textContent='正在测试纯文字问答…';
-    const {answer}=await testTongjiModel(id,key.value.trim());
+    const {answer}=await testApiModel(provider.value,id,key.value.trim(),connection());
     if(current())status.textContent='模型回复：'+answer;
   });
   key.addEventListener('input',reset);

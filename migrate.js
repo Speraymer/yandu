@@ -1,5 +1,5 @@
 import {shelf,loadSaved,loadFile,mergeBook} from './library.js?v=6';
-import {configureKey,hasKey,restoreKeys} from './model-api.js?v=2';
+import {configureKey,hasKey,restoreKeys} from './model-api.js?v=21';
 
 const origin='http://127.0.0.1:18769';
 const nonce=location.hash.slice(1);

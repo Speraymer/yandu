@@ -4,12 +4,12 @@ import {analyzeStructure,hasStructure,translationPriority} from './translation-s
 import {queueRecord,pullRecords} from './paper-sync.js?v=4';
 import {api,paperSyncOwner} from './account.js?v=7';
 import {appendFigure} from './figures/attach.js?v=5';
-import {bindModelChoices} from './model-choices.js?v=7';
+import {bindModelProfiles} from './model-picker.js?v=1';
 import {takePairingLink} from './pairing-link.js';
 const installerPairingCode=takePairingLink();
 import {uploadShelf,shelfList,downloadShelf} from './cloud-shelf.js?v=5';
 import {mentionsPaper,shelfEvidence} from './shelf-reference.js';
-import {bindOrganizer} from './note-organizer.js?v=10';
+import {bindOrganizer} from './note-organizer.js?v=11';
 import {onFileDrop} from './file-drop.js';
 import {enableClipSelection,renderClips,loadClips,saveClip} from './note-clips.js?v=2';
 import './pane-divider.js';
@@ -17,7 +17,7 @@ import {recallTurns} from './course-context.js?v=4';
 import {localGet,localSet} from './reader-storage.js';
 import {segmentsFor, bindParts} from './alignment.js?v=2';
 import {translateBatch} from './translation.js';
-import {selectedProvider, defaultModel, configureKey, complete, hasKey, remembersKey, restoreKeys, forgetKey} from './model-api.js?v=20';
+import {selectedProvider, defaultModel, complete, hasKey, restoreKeys} from './model-api.js?v=21';
 import {selectedAnswer,answerRange,visibleAnswerPoint} from './answer-quotes.js?v=6';
 import {formatMessage} from './answer.js?v=6';
 import {shelf,loadFile,rememberBook,loadSaved,savePage,saveTurn,mergeBook} from './library.js?v=8';
@@ -137,51 +137,32 @@ $('notes').oninput = () => {
   if (doc) $('noteStatus').textContent = localSet('reader.notes.'+doc.fingerprints[0],$('notes').value) ? '已保存在此浏览器。' : '浏览器存储已满，笔记尚未保存。';
 };
 if(matchMedia('(max-width:740px)').matches) panel('closed');
-const {reset:resetChoices,save:saveChoices} = bindModelChoices($('configProvider'));
-function configFields() {
-  const p = $('configProvider').value; $('model').value = modelFor(p); $('key').value = '';
-  $('rememberKey').checked = remembersKey(p);
-  $('forgetKey').hidden = !hasKey(p);
-  $('keyHelp').textContent = remembersKey(p) ? '此服务的密钥已保存在当前浏览器，重新打开可继续使用。' : hasKey(p) ? '此标签页的论文与课程共用此密钥。' : '填入所选服务商的个人 API Key。';
-  $('key').required = false; $('configError').textContent = '';
-  resetChoices();
-}
+const profiles=bindModelProfiles($('configProvider'),{onActivate(id){provider=id;status();}});
 async function settings(pairingCode) {
   await keyLoad;
   const pairing=typeof pairingCode==='string'?pairingCode:'';
-  $('configProvider').value=pairing?'codex':provider;
-  configFields();
+  profiles.open(pairing?'codex':provider);
   if(pairing){$('key').value=pairing;$('rememberKey').checked=true;}
   $('style').value=styleChoice(); $('depth').value=localGet('reader.depth')||'learn';
   $('preferences').value=localGet('reader.preferences')||'';
   $('settingDialog').showModal();
+  $('newModel').focus({preventScroll:true});
+  $('settingDialog').scrollTop=0;
 }
 $('settings').onclick = settings;
-$('configProvider').onchange = configFields;
-$('forgetKey').onclick = async () => {
-  const p=$('configProvider').value;
-  if($('setup').inert)return;
-  $('setup').inert=true;
-  try {await forgetKey(p);configFields();status();$('keyHelp').textContent='已清除该服务的密钥。';}
-  catch { $('configError').textContent='无法清除已保存的密钥，请检查浏览器的站点存储权限。'; }
-  finally { $('setup').inert=false; }
-};
 $('setup').onsubmit = async e => {
   e.preventDefault();
   if($('setup').inert)return;
   $('setup').inert=true;
-  const p = $('configProvider').value, key = $('key').value.trim();
   try {
-    saveChoices();
-    await configureKey(p,key,$('rememberKey').checked);
-    localSet('reader.model.'+p,$('model').value.trim()); provider = p; localSet('reader.provider',p);
+    await profiles.save();
     for(const k of ['style','depth','preferences'])localSet('reader.'+k,$(k).value);
     $('key').value=''; $('settingDialog').close(); status();
   } catch(err){$('configError').textContent=err instanceof DOMException ? '密钥设置未保存。请检查浏览器存储权限，或取消勾选后仅在本次使用。' : err.message;}
   finally{$('setup').inert=false;}
 };
 $('settingDialog').addEventListener('close', () => {$('key').value='';});
-const keyLoad=restoreKeys().then(status).catch(()=>notice('浏览器未能读取已保存的密钥，可在 AI 设置中填写。'));
+const keyLoad=restoreKeys().then(()=>profiles.init(provider)).then(status).catch(()=>notice('浏览器未能读取已保存的密钥，可在 AI 设置中填写。'));
 status();
 
 let scrollIntentUntil=0;
@@ -482,7 +463,7 @@ function streamedReply(pending,value){
   if(value.text)body.textContent=value.text+(value.phase==='figure'?'\n\n正在生成配套图解…':'');
   else if(value.phase==='thinking')body.textContent='模型正在分析材料…';
 }
-async function chatRequest(q, material, previous, currentPageOnly=false,onProgress){
+async function chatRequest(q, material, previous, currentPageOnly=false,onProgress,service={provider,model:modelFor(provider)}){
   const active=paperId,owner=paperSyncOwner(),name=$('title').textContent;
   const localTask=shelf().catch(()=>[]);
   let remote=[];
@@ -529,14 +510,14 @@ async function chatRequest(q, material, previous, currentPageOnly=false,onProgre
       '\n引用其他论文请写《论文名》p.页码。历史提问用来说明读者问过什么，历史回答中的结论请对照原文核实。';
   }
   if(active!==paperId || owner!==paperSyncOwner())throw Error('论文或账号已切换，请重新提问。');
-  return complete({figures:true,provider,model:modelFor(provider),question:teachingQuestion(q),context:material,history:previous.slice(-8),onProgress});
+  return complete({figures:true,...service,question:teachingQuestion(q),context:material,history:previous.slice(-8),onProgress});
 }
 async function ask(question,scope=$('scope').value,n=pageNo) {
   if(busy||!doc||!question.trim())return;
   await keyLoad;
   if(busy)return;
   if(!hasKey(provider)){$('question').value=question;settings();return;}
-  const field=$('question'),ref=doc,model=modelFor(provider);
+  const field=$('question'),ref=doc,model=modelFor(provider),service={provider,model};
   const quote=$('scope').value==='selection'?selected:null;
   const returnScope=scopeBeforeQuote;
   const release=holdAnswer(),owner=paperSyncOwner();
@@ -564,7 +545,7 @@ async function ask(question,scope=$('scope').value,n=pageNo) {
     }
     if(field.value.trim()===question)field.value='';
     pending=tagMessage(addMessage('assistant','正在阅读原文…',model),turn.chatPage);
-    const result=await chatRequest(question,material,previous,scope==='page',value=>{if(doc===ref)streamedReply(pending,value);});
+    const result=await chatRequest(question,material,previous,scope==='page',value=>{if(doc===ref)streamedReply(pending,value);},service);
     Object.assign(turn,result);await storeTurn(turn);
     if(doc!==ref)return;
     pending.remove();const reply=addMessage('assistant',result.answer,model,$('messages'),turn.id);
@@ -1142,13 +1123,13 @@ function openThread(quote,id=crypto.randomUUID(),turns=[]){
     if(firstQuote){user.querySelector(".msg-body").before(quoteBlock(quote));excerpt.hidden=true;}
     turn.firstQuote=firstQuote;
     if(cited)turn.replyQuote=cited;
-    const label=modelFor(provider),pending=addMessage('assistant','正在结合全文阅读引文…',label,log);
+    const label=modelFor(provider),service={provider,model:label},pending=addMessage('assistant','正在结合全文阅读引文…',label,log);
     try{
       await storeTurn(turn);
       if(!threads.has(f) || paperId!==turn.paper)return;
       const material=await context('all',null,rows,[quote,cited]);
       if(!threads.has(f) || paperId!==turn.paper)return;
-      const result=await chatRequest(q,material,f.previous,false,value=>{if(threads.has(f))streamedReply(pending,value);});
+      const result=await chatRequest(q,material,f.previous,false,value=>{if(threads.has(f))streamedReply(pending,value);},service);
       Object.assign(turn,result);await storeTurn(turn);
       if(!threads.has(f))return;
       pending.remove();const msg=addMessage('assistant',result.answer,label,log,turn.id);

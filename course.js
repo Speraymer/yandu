@@ -1,10 +1,11 @@
 import {bindRequestStats} from './request-stats.js';
 import {appendFigure} from './figures/attach.js?v=5';
-import {bindModelChoices} from './model-choices.js?v=7';
+import {bindModelProfiles} from './model-picker.js?v=1';
+import {providerKind} from './model-profiles.js';
 import {uploadShelf,shelfList} from './cloud-shelf.js?v=5';
 import {slideLinkLayer} from './course-links.js';
-import {displayCourseFigures,organizeCourseFigures,describeSlide} from './course-note-figures.js?v=4';
-import {bindOrganizer} from './note-organizer.js?v=10';
+import {displayCourseFigures,organizeCourseFigures,describeSlide} from './course-note-figures.js?v=5';
+import {bindOrganizer} from './note-organizer.js?v=11';
 import {onFileDrop} from './file-drop.js';
 import {enableClipSelection,renderClips,saveClip} from './note-clips.js?v=5';
 import {slideTextLayer} from './slide-text.js';
@@ -17,7 +18,7 @@ import {courseContext, courseHistory, pageTurns, recallTurns} from './course-con
 import {readSlides} from './course-import.js?v=pdfcompat1';
 import {formatMessage} from './answer.js?v=6';
 import {addVoiceInput} from './voice-input.js?v=1';
-import {supportsCourseImage, selectedProvider, defaultModel, restoreKeys, configureKey, forgetKey, hasKey, remembersKey, complete} from './model-api.js?v=20';
+import {supportsCourseImage, selectedProvider, defaultModel, restoreKeys, hasKey, complete} from './model-api.js?v=21';
 
 const $ = id => document.getElementById(id);
 bindRequestStats($('requestStats'));
@@ -75,7 +76,7 @@ $('question').oninput = () => {
 let provider = selectedProvider(localGet('reader.provider'));
 const modelFor = p => localGet('reader.model.' + p) || defaultModel(p);
 const visionKey = p => p === 'openai' ? 'course.vision' : 'course.vision.'+p;
-const prefersImage = p => localGet(visionKey(p)) !== 'false';
+const prefersImage = p => (localGet(visionKey(p)) ?? localGet(visionKey(providerKind(p)))) !== 'false';
 const visionEnabled = p => supportsCourseImage(p,modelFor(p)) && prefersImage(p);
 $('includeSlide').onchange = () => {
   localSet(visionKey(provider),String($('includeSlide').checked));
@@ -116,7 +117,7 @@ function sync() {
   $('imageChoice').hidden=!canAttach || !deck;
   $('includeSlide').disabled=!ready;
   $('includeSlide').checked=withImage();
-  $('inputMode').textContent=!deck ? '' : !canAttach && provider==='deepseek' ? '当前模型仅发文字，识图可在 AI 设置选择 deepseek-flash。' :
+  $('inputMode').textContent=!deck ? '' : !canAttach && providerKind(provider)==='deepseek' ? '当前模型仅发文字，识图可在 AI 设置选择 deepseek-flash。' :
     withImage() ? '发送第 '+page+' 页图文' : '仅发送文字';
   $('keyStatus').textContent = pending.has(chatKey()) ? '正在回答…' :
     hasKey(provider) ? modelFor(provider) : '使用课程问答前，请填写 AI 设置。';
@@ -540,18 +541,8 @@ enableClipSelection(article=>{
   $('question').focus();
 });
 
-const keyLoad = restoreKeys().catch(() => activity('已保存的密钥读取失败，可在 AI 设置中填写。'));
-const {reset:resetChoices,save:saveChoices} = bindModelChoices($('provider'));
-function fields() {
-  const p = $('provider').value;
-  $('model').value = modelFor(p); $('key').value = ''; $('remember').checked = remembersKey(p);
-  $('forgetKey').hidden = !hasKey(p);
-  $('vision').checked = prefersImage(p);
-  updateVisionOption();
-  $('keyHelp').textContent = remembersKey(p) ? '密钥已保存在此浏览器。' : hasKey(p) ? '此标签页的论文与课程共用此密钥。' : '请输入个人 API Key。';
-  $('configError').textContent = '';
-  resetChoices();
-}
+const keyLoad = restoreKeys().then(()=>profiles.init(provider)).catch(() => activity('已保存的密钥读取失败，可在 AI 设置中填写。'));
+const profiles=bindModelProfiles($('provider'),{onActivate(id){provider=id;sync();},onFields(id){$('vision').checked=prefersImage(id);updateVisionOption();}});
 function updateVisionOption() {
   const available=supportsCourseImage($('provider').value,$('model').value.trim());
   $('vision').disabled=!available;
@@ -559,21 +550,16 @@ function updateVisionOption() {
 }
 $('model').oninput=updateVisionOption;
 async function settings() {
-  await keyLoad; $('provider').value = provider; fields(); $('settingDialog').showModal();
+  await keyLoad; profiles.open(provider); $('settingDialog').showModal(); $('newModel').focus({preventScroll:true}); $('settingDialog').scrollTop=0;
 }
-$('settings').onclick = settings; $('provider').onchange = fields;
+$('settings').onclick = settings;
 $('settingDialog').addEventListener('close', () => $('key').value = '');
-action('forgetKey','click',async () => { await forgetKey($('provider').value); fields(); sync(); });
 action('setup','submit',async e => {
   e.preventDefault();
-  const p = $('provider').value;
   $('setup').inert = true;
   try {
-    saveChoices();
-    await configureKey(p,$('key').value.trim(),$('remember').checked);
-    provider = p;
-    localSet('reader.provider',p); localSet('reader.model.'+p,$('model').value.trim());
-    if (!$('vision').disabled) localSet(visionKey(p),String($('vision').checked));
+    await profiles.save();
+    if (!$('vision').disabled) localSet(visionKey(provider),String($('vision').checked));
     $('settingDialog').close(); sync();
   } catch(err) { $('configError').textContent = err.message; }
   finally { $('setup').inert = false; }
