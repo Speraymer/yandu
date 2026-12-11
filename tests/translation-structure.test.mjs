@@ -33,10 +33,51 @@ test('reject missing or duplicate IDs, invented text, invalid roles and dropped 
     assert.throws(()=>structureAnnotations(JSON.stringify(value),records,sections),{name:'StructureFormatError'});
   }
   for(const list of [[{...sections[0],id:'99-1'}],[{...sections[0],text:'不存在'}],[{...sections[0],level:0}],
-    [sections[0],{...sections[1],level:'wrong'}],[sections[0],sections[0]]]){
+    [sections[0],{...sections[1],level:'wrong'}]]){
     assert.throws(()=>structureOutline(JSON.stringify({sections:list}),records),{name:'StructureFormatError'});
   }
   assert.equal(cleanLayoutHint({structureVersion:1,blocks:[{start:1,end:3,kind:'body',paragraph:true}]},'abc').blocks,undefined);
+});
+
+test('real CUT3R output may repeat a numbered heading without its numbering',()=>{
+  const source=[{id:'3-31',zh:'3.1. 状态-输入交互机制'}];
+  const result=structureOutline(JSON.stringify({sections:[
+    {id:'3-31',text:'状态-输入交互机制',level:2},
+    {id:'3-31',text:'3.1. 状态-输入交互机制',level:2},
+    {id:'3-31',text:'3.1. 状态-输入交互机制',level:2}
+  ]}),source);
+  assert.equal(result.length,1);assert.equal(result[0].text,source[0].zh);
+  assert.throws(()=>structureOutline(JSON.stringify({sections:[{id:'3-31',text:'状态-输入',level:2},{id:'3-31',text:'状态-输入交互机制',level:2}]}),source),{name:'StructureFormatError'});
+});
+
+test('real StreamVGGT output may attach an exact title to the next fragment; only one verified same-page match can correct it',()=>{
+  const title='对噪声帧的定量重建性能。';
+  const source=[{id:'15-59',zh:title},{id:'15-60',zh:'对于噪声帧，我们进一步通过随机掩蔽区域来破坏输入，以模拟传感器噪声。'}];
+  const answer=JSON.stringify({sections:[{id:'15-60',text:title,level:3}]});
+  assert.equal(structureOutline(answer,source)[0].id,'15-59');
+  assert.throws(()=>structureOutline(answer,[...source,{id:'15-61',zh:title}]),{name:'StructureFormatError'});
+  assert.throws(()=>structureOutline(answer,[{id:'14-59',zh:title},source[1]]),{name:'StructureFormatError'});
+});
+
+test('new local headings are checked against the global outline before publishing; figure symbols and captions stay out of the hierarchy',async()=>{
+  const sample=[{n:1,zh:['3. 方法','3D 回归损失。计算误差。','……','状态更新分析。'],segments:[{text:'3. Method'},{text:'3D regression loss. Compute error.'},{text:'…'},{text:'State Update Analysis.'}],lines:[{kind:'heading'},{kind:'body'},{kind:'heading'},{kind:'caption'}]}];
+  let calls=0,checkpoint;
+  const result=await analyzeStructure(sample,{
+    onCheckpoint:value=>{checkpoint=value;},
+    request:async input=>{
+      calls++;
+      const context=JSON.parse(input.context);
+      if(context.document)return reply({sections:[{id:'1-1',text:'3. 方法',level:1}]});
+      if(context.targets)return reply(context.targets.map(record=>({id:record.id,kind:'heading',level:2,paragraph:true})));
+      assert.deepEqual(context.candidates.map(record=>record.id),['1-2','1-3','1-4']);
+      return reply({sections:[{id:'1-2',text:'3D 回归损失。',level:2}]});
+    }
+  });
+  assert.equal(calls,3);
+  assert.deepEqual(result[0].map(hint=>hint.blocks.map(b=>b.kind)),[['heading'],['heading','body'],['body'],['caption']]);
+  for(let i=0;i<sample[0].zh.length;i++)assert.equal(result[0][i].blocks.map(b=>sample[0].zh[i].slice(b.start,b.end)).join(''),sample[0].zh[i]);
+  assert.equal(checkpoint.headingsReviewed,true);
+  assert.deepEqual(await analyzeStructure(sample,{checkpoint,request:()=>assert.fail('a verified checkpoint needs no model call')}),result);
 });
 
 test('first read the whole document, then annotate with its outline and publish only complete results',async()=>{

@@ -27,6 +27,10 @@ test('paper records merge independently by owner, paper and record completeness'
   await put({kind:'page',data:structured});
   await put({kind:'page',data:page});
   assert.deepEqual((await list('a')).records[0].data.layoutHints,structured.layoutHints);
+  const verified={...structured,layoutHints:[{...structured.layoutHints[0],structureVersion:2}]};
+  await put({kind:'page',data:verified});
+  await put({kind:'page',data:structured});
+  assert.deepEqual((await list('a')).records[0].data.layoutHints,verified.layoutHints);
   assert.deepEqual((await list('b')).records,[]);
   assert.equal((await put({kind:'turn',data:{...turn,paper:'b'.repeat(64)}})).status,400);
   for(let n=2;n<=9;n++)await put({kind:'page',data:{...page,page:n}});

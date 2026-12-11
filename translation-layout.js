@@ -1,4 +1,4 @@
-import {hasStructure} from './translation-structure.js';
+import {hasStructure} from './translation-structure.js?v=3';
 // Layout is a view over stable alignment IDs. Reflowing a cached translation never changes its text.
 export const roles=new Set(['title','author','affiliation','heading','abstract','body','caption','label','table','formula','list','reference']);
 const caption=/^(?:(?:fig(?:ure)?|tab(?:le)?)[.:\s]*(?:\d+|[IVX]+\b)|fig\.?$|图\s*\d+|表\s*\d+)/i;
@@ -75,7 +75,9 @@ export function translatedBlocks(entry){
       const note=document.createElement('p');if(!text.slice(0,extra.index).trim()){note.className='translated';note.dataset.pair=pair;}note.textContent=text.slice(extra.index).trim();notes.append(note);
       text=text.slice(0,extra.index).trim();if(!text)continue;
     }
-    const start=!group||kind!==kindBefore||level!==levelBefore||(kind==='heading'&&paragraph!==false)||kind==='list'||
+    const continuedNumber=kind==='heading' && kindBefore===kind && levelBefore===level &&
+      /^\s*(?:\d+(?:\.\d+)*|[A-Z]|[IVX]+)[.。．、:]?\s*$/.test(group?.textContent || '') && /\p{L}/u.test(text);
+    const start=!group||kind!==kindBefore||level!==levelBefore||(kind==='heading'&&paragraph!==false&&!continuedNumber)||kind==='list'||
       kind==='reference'&&/^\[\d+\]/.test(text)||
       (['abstract','body','quote','code'].includes(kind)&&(paragraph===true||(!structured&&length>540)));
     if(start){
@@ -85,7 +87,7 @@ export function translatedBlocks(entry){
     }
     const run=document.createElement(kind==='table'?'div':'span');run.className='translated';run.dataset.pair=pair;
     const grid=kind==='table'&&tableRows(text);if(grid)run.append(grid);else run.textContent=text;
-    if(group.lastChild&&/[A-Za-z0-9)]$/.test(group.lastChild.textContent)&&/^[A-Za-z0-9(]/.test(text))group.append(' ');
+    if(continuedNumber || group.lastChild&&/[A-Za-z0-9)]$/.test(group.lastChild.textContent)&&/^[A-Za-z0-9(]/.test(text))group.append(' ');
     group.append(run);length+=text.length;kindBefore=kind;levelBefore=level;
   }
   if(notes.childNodes.length){

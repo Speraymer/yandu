@@ -1,5 +1,5 @@
 import {storeBinary,readBinary} from './binary-storage.js';
-import {translationPriority} from './translation-structure.js';
+import {translationPriority} from './translation-structure.js?v=3';
 
 // Paper metadata is separate from PDF bytes so listing a shelf never loads every PDF.
 let connection;

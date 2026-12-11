@@ -1,5 +1,5 @@
-import {readingData} from './reading-pack.js?v=6';
-import {translationPriority} from './translation-structure.js';
+import {readingData} from './reading-pack.js?v=7';
+import {translationPriority} from './translation-structure.js?v=3';
 
 export function normalizeRecord(paper,value,pages=100000){
   const page=value.kind==='page';
