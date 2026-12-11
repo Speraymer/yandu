@@ -1,5 +1,6 @@
 // Account and progress storage for the public GitHub Pages frontend.
 // Only the server decides whether an account may sync progress.
+import {createCloudTransport} from './cloud-transport.js?v=1';
 export const API_ROOT = 'https://yandu-progress-api.firebase-relay.workers.dev';
 const tokenKey = 'yandu.account.token';
 const accountKey = 'yandu.account.last';
@@ -57,39 +58,11 @@ $('loginTab').onclick = () => selectAction('login');
 $('registerTab').onclick = () => selectAction('register');
 button.onclick = () => { message('');dialog.showModal(); };
 
-const roots = [API_ROOT, 'https://yandu-progress-relay.pages.dev'];
-let route;
-async function request(root,path,options,timeout) {
-  const controller = new AbortController();
-  const timer = setTimeout(()=>controller.abort(),timeout);
-  try {
-    const response = await fetch(root+path,{...options,cache:'no-store',signal:controller.signal});
-    const value = response.ok && response.headers.get('Content-Type')?.startsWith('application/octet-stream')
-      ? await response.arrayBuffer() : await response.json();
-    return {response,value};
-  } finally { clearTimeout(timer); }
-}
-function selectRoute() {
-  if (!route) {
-    route = Promise.any(roots.map(async root=>{
-      const {response,value} = await request(root,'/api/health',{},5000);
-      if (!response.ok || !value.ok) throw Error();
-      return root;
-    }));
-  }
-  return route;
-}
+const cloudRequest=createCloudTransport([API_ROOT,'https://yandu-progress-relay.pages.dev']);
 export async function api(path,options={}) {
   const sentToken=token;
   const headers = {'Content-Type':options.body instanceof Blob?'application/octet-stream':'application/json',...(token ? {Authorization:'Bearer '+token} : {})};
-  let response,value;
-  try {
-    const root = await selectRoute();
-    ({response,value} = await request(root,path,{...options,headers},10000));
-  } catch {
-    route = undefined;
-    throw Error('连接云端失败或超时，请检查网络后重试。');
-  }
+  const {response,value}=await cloudRequest(path,{...options,headers});
   if (!response.ok) {
     if (response.status===401 && sentToken===token && sentToken===localStorage.getItem(tokenKey) && path!=='/api/login' && path!=='/api/register') {
       token='';localStorage.removeItem(tokenKey);setAccount(null);
