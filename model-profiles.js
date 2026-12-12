@@ -36,5 +36,5 @@ export function saveModelProfiles(values) {
 export const modelProfile=id=>modelProfiles().find(p=>p.id===id);
 export const providerKind=id=>modelProfile(id)?.provider || id;
 export const modelBaseUrl=id=>modelProfile(id)?.baseUrl || modelServices[id]?.baseUrl;
-export const modelSource=p=>modelServices[p.provider].name+' / '+new URL(p.baseUrl).host;
+export const modelSource=p=>modelServices[p.provider].name;
 export const modelLabel=p=>p.name+' — '+modelSource(p)+' — '+p.model;

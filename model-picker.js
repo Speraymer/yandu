@@ -1,6 +1,6 @@
 import {bindModelChoices} from './model-choices.js?v=8';
 import {configureKey,copyConfiguredKey,forgetKey,hasKey,remembersKey} from './model-api.js?v=21';
-import {modelServices,modelProfiles,modelProfile,normalizeProfile,normalizeBaseUrl,saveModelProfiles,modelSource,modelLabel} from './model-profiles.js';
+import {modelServices,modelProfiles,modelProfile,normalizeProfile,normalizeBaseUrl,saveModelProfiles,modelSource,modelLabel} from './model-profiles.js?v=2';
 import {localGet,localSet} from './reader-storage.js';
 
 export function bindModelProfiles(provider,{onActivate,onFields=()=>{}}) {
