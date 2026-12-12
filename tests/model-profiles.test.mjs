@@ -30,7 +30,7 @@ test('two named models from the same provider keep independent endpoints, model 
     assert.equal(call.options.redirect,'error');
   }
   assert.equal(modelProfiles().length,2);
-  assert.equal(modelLabel(modelProfiles()[0]),'日常快问 — OpenAI 兼容 API — shared-model');
+  assert.equal(modelLabel(modelProfiles()[0]),'日常快问 — OpenAI 兼容 API');
   assert.ok(![...localStorage.values.values()].join('').includes('fixture-first-key'));
 });
 

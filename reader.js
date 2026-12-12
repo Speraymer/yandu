@@ -4,7 +4,7 @@ import {analyzeStructure,hasStructure,translationPriority} from './translation-s
 import {queueRecord,pullRecords} from './paper-sync.js?v=5';
 import {api,paperSyncOwner} from './account.js?v=7';
 import {appendFigure} from './figures/attach.js?v=5';
-import {bindModelProfiles} from './model-picker.js?v=2';
+import {bindModelProfiles} from './model-picker.js?v=3';
 import {takePairingLink} from './pairing-link.js';
 const installerPairingCode=takePairingLink();
 import {uploadShelf,shelfList,downloadShelf} from './cloud-shelf.js?v=5';

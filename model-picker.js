@@ -1,6 +1,6 @@
 import {bindModelChoices} from './model-choices.js?v=8';
 import {configureKey,copyConfiguredKey,forgetKey,hasKey,remembersKey} from './model-api.js?v=21';
-import {modelServices,modelProfiles,modelProfile,normalizeProfile,normalizeBaseUrl,saveModelProfiles,modelSource,modelLabel} from './model-profiles.js?v=2';
+import {modelServices,modelProfiles,modelProfile,normalizeProfile,normalizeBaseUrl,saveModelProfiles,modelSource,modelLabel} from './model-profiles.js?v=3';
 import {localGet,localSet} from './reader-storage.js';
 
 export function bindModelProfiles(provider,{onActivate,onFields=()=>{}}) {
@@ -41,7 +41,7 @@ export function bindModelProfiles(provider,{onActivate,onFields=()=>{}}) {
   function report(error){el('configError').textContent=error.message;}
   function render(){
     const profiles=modelProfiles();
-    quick.replaceChildren(new Option('在 AI 设置添加模型',''),...profiles.map(p=>new Option(modelLabel(p)+(hasKey(p.id)?'':'（需填写密钥）'),p.id)));
+    quick.replaceChildren(new Option('在 AI 设置添加模型',''),...profiles.map(p=>new Option(modelLabel(p),p.id)));
     quick.value=profiles.some(p=>p.id===active)?active:'';
     quick.title=profiles.find(p=>p.id===active)?modelLabel(profiles.find(p=>p.id===active)):'在 AI 设置添加模型';
     quick.disabled=!profiles.length;
@@ -49,10 +49,10 @@ export function bindModelProfiles(provider,{onActivate,onFields=()=>{}}) {
     if(!profiles.length){const empty=document.createElement('p');empty.textContent='还没有保存模型。填写下方配置并应用，即可加入列表。';list.append(empty);}
     for(const profile of profiles){
       const row=document.createElement('div');row.className='saved-model';row.dataset.active=String(profile.id===active);
-      const info=document.createElement('div'),title=document.createElement('strong'),source=document.createElement('small'),model=document.createElement('code');
+      const info=document.createElement('div'),title=document.createElement('strong'),source=document.createElement('small');
       title.textContent=profile.name+(profile.id===active?'　使用中':'');
-      source.textContent=modelSource(profile);model.textContent=profile.model;
-      info.append(title,source,model);
+      source.textContent=modelSource(profile);
+      info.append(title,source);
       const use=document.createElement('button');use.type='button';use.textContent='使用';use.disabled=profile.id===active;
       use.onclick=()=>{try{activate(profile.id);open(profile.id);}catch(error){report(error);}};
       const edit=document.createElement('button');edit.type='button';edit.textContent='编辑';

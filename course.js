@@ -1,6 +1,6 @@
 import {bindRequestStats} from './request-stats.js';
 import {appendFigure} from './figures/attach.js?v=5';
-import {bindModelProfiles} from './model-picker.js?v=2';
+import {bindModelProfiles} from './model-picker.js?v=3';
 import {providerKind} from './model-profiles.js';
 import {uploadShelf,shelfList} from './cloud-shelf.js?v=5';
 import {slideLinkLayer} from './course-links.js';
