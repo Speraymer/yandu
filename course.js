@@ -1,11 +1,11 @@
 import {bindRequestStats} from './request-stats.js';
-import {appendFigure} from './figures/attach.js?v=5';
-import {bindModelProfiles} from './model-picker.js?v=3';
+import {appendSavedFigure} from './figures/attach.js?v=6';
+import {bindModelProfiles} from './model-picker.js?v=4';
 import {providerKind} from './model-profiles.js';
 import {uploadShelf,shelfList} from './cloud-shelf.js?v=5';
 import {slideLinkLayer} from './course-links.js';
-import {displayCourseFigures,organizeCourseFigures,describeSlide} from './course-note-figures.js?v=5';
-import {bindOrganizer} from './note-organizer.js?v=11';
+import {displayCourseFigures,organizeCourseFigures,describeSlide} from './course-note-figures.js?v=6';
+import {bindOrganizer} from './note-organizer.js?v=12';
 import {onFileDrop} from './file-drop.js';
 import {enableClipSelection,renderClips,saveClip} from './note-clips.js?v=5';
 import {slideTextLayer} from './slide-text.js';
@@ -18,7 +18,7 @@ import {courseContext, courseHistory, pageTurns, recallTurns} from './course-con
 import {readSlides} from './course-import.js?v=pdfcompat1';
 import {formatMessage} from './answer.js?v=6';
 import {addVoiceInput} from './voice-input.js?v=1';
-import {supportsCourseImage, selectedProvider, defaultModel, restoreKeys, hasKey, complete} from './model-api.js?v=21';
+import {supportsCourseImage, selectedProvider, defaultModel, restoreKeys, hasKey, complete} from './model-api.js?v=22';
 
 const $ = id => document.getElementById(id);
 bindRequestStats($('requestStats'));
@@ -467,7 +467,7 @@ function drawChat() {
     const reply = node('article','','msg assistant'), body = node('div','','msg-body');
     reply.dataset.turnId=t.id;
     formatMessage(body,t.answer || t.error || (pending.get(chatKey()) === t.id ? '正在回答…' : '本次提问未收到完整回复。'),() => null);
-    reply.append(node('div',t.model,'msg-role'),body); log.append(reply); appendFigure(reply,t.figure);
+    reply.append(node('div',t.model,'msg-role'),body); log.append(reply); appendSavedFigure(reply,t.figure);
     if (t.memory?.length) {
       const sources = document.createElement('details');
       sources.append(node('summary','本次参考的跨页问答'));
@@ -603,9 +603,9 @@ action('composer','submit', async e => {
     }
     try {
       const prompt=quote?'选中的本页原文：\n'+quote+'\n\n问题：'+question:question;
-      const result = await complete({figures:true,course:true, provider:service, model:turn.model, question:prompt,
+      const result = await complete({chat:true,course:true, provider:service, model:turn.model, question:prompt,
         context, history:courseHistory(history,id,turn.deck,turn.page), image:image ? await dataUrl(image) : null,
-        onProgress:value=>{if(project?.id!==id||chatKey()!==key)return;const body=$('messages').querySelector('.assistant[data-turn-id="'+turn.id+'"] .msg-body');if(body)body.textContent=value.text?value.text+(value.phase==='figure'?'\n\n正在生成配套图解…':''):'模型正在分析材料…';}});
+        onProgress:value=>{if(project?.id!==id||chatKey()!==key)return;const body=$('messages').querySelector('.assistant[data-turn-id="'+turn.id+'"] .msg-body');if(body)body.textContent=value.text?value.text:'模型正在分析材料…';}});
       Object.assign(turn,result);
     } catch(err) { turn.error = err.message; }
     await saveTurn(turn);

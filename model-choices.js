@@ -1,4 +1,4 @@
-import {apiModels, testApiModel, codexModels, hasKey} from './model-api.js?v=21';
+import {apiModels, testApiModel, codexModels, hasKey} from './model-api.js?v=22';
 import {localGet,localSet} from './reader-storage.js';
 
 export const effortNames={none:'关闭',minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'很高',max:'最高',ultra:'极限（自动分派任务）'};

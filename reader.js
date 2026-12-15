@@ -3,13 +3,13 @@ import {reviewDocument,reviewLines} from './translation-review.js?v=2';
 import {analyzeStructure,hasStructure,translationPriority} from './translation-structure.js?v=3';
 import {queueRecord,pullRecords} from './paper-sync.js?v=5';
 import {api,paperSyncOwner} from './account.js?v=7';
-import {appendFigure} from './figures/attach.js?v=5';
-import {bindModelProfiles} from './model-picker.js?v=3';
+import {appendSavedFigure} from './figures/attach.js?v=6';
+import {bindModelProfiles} from './model-picker.js?v=4';
 import {takePairingLink} from './pairing-link.js';
 const installerPairingCode=takePairingLink();
 import {uploadShelf,shelfList,downloadShelf} from './cloud-shelf.js?v=5';
 import {mentionsPaper,shelfEvidence} from './shelf-reference.js';
-import {bindOrganizer} from './note-organizer.js?v=11';
+import {bindOrganizer} from './note-organizer.js?v=12';
 import {onFileDrop} from './file-drop.js';
 import {enableClipSelection,renderClips,loadClips,saveClip} from './note-clips.js?v=2';
 import './pane-divider.js';
@@ -17,7 +17,7 @@ import {recallTurns} from './course-context.js?v=4';
 import {localGet,localSet} from './reader-storage.js';
 import {segmentsFor, bindParts} from './alignment.js?v=2';
 import {translateBatch} from './translation.js';
-import {selectedProvider, defaultModel, complete, hasKey, restoreKeys} from './model-api.js?v=21';
+import {selectedProvider, defaultModel, complete, hasKey, restoreKeys} from './model-api.js?v=22';
 import {selectedAnswer,answerRange,visibleAnswerPoint} from './answer-quotes.js?v=6';
 import {formatMessage} from './answer.js?v=6';
 import {shelf,loadFile,rememberBook,loadSaved,savePage,saveTurn,mergeBook} from './library.js?v=9';
@@ -442,7 +442,7 @@ function replayTurn(turn,target,legacyFirst=false){
   if(turn.quote && (turn.firstQuote ?? legacyFirst))user.querySelector(".msg-body").before(quoteBlock(turn.quote));
   const reply=addMessage('assistant',turn.answer||turn.error||(paperSyncOwner()?'暂未收到完整回复。另一台设备的回答同步后会自动显示。':'未收到完整答复，可重新提问。'),turn.model,target,turn.answer?turn.id:null);
   if(target===$('messages')) { tagMessage(user,turnPage(turn)); tagMessage(reply,turnPage(turn)); memoryLinks(reply,turn); }
-  appendFigure(reply,turn.figure);
+  appendSavedFigure(reply,turn.figure);
   if(turn.answer)saveNoteButton(reply,turn.source,turn.question,turn.answer);
 }
 function recentMessages(turns){
@@ -460,7 +460,7 @@ function restoreChat(){
 }
 function streamedReply(pending,value){
   const body=pending.querySelector('.msg-body');if(!body)return;
-  if(value.text)body.textContent=value.text+(value.phase==='figure'?'\n\n正在生成配套图解…':'');
+  if(value.text)body.textContent=value.text;
   else if(value.phase==='thinking')body.textContent='模型正在分析材料…';
 }
 async function chatRequest(q, material, previous, currentPageOnly=false,onProgress,service={provider,model:modelFor(provider)}){
@@ -510,7 +510,7 @@ async function chatRequest(q, material, previous, currentPageOnly=false,onProgre
       '\n引用其他论文请写《论文名》p.页码。历史提问用来说明读者问过什么，历史回答中的结论请对照原文核实。';
   }
   if(active!==paperId || owner!==paperSyncOwner())throw Error('论文或账号已切换，请重新提问。');
-  return complete({figures:true,...service,question:teachingQuestion(q),context:material,history:previous.slice(-8),onProgress});
+  return complete({chat:true,...service,question:teachingQuestion(q),context:material,history:previous.slice(-8),onProgress});
 }
 async function ask(question,scope=$('scope').value,n=pageNo) {
   if(busy||!doc||!question.trim())return;
@@ -549,7 +549,6 @@ async function ask(question,scope=$('scope').value,n=pageNo) {
     Object.assign(turn,result);await storeTurn(turn);
     if(doc!==ref)return;
     pending.remove();const reply=addMessage('assistant',result.answer,model,$('messages'),turn.id);
-    appendFigure(reply,turn.figure);
     saveNoteButton(reply,materialScope(scope,n,quote),question,result.answer);
     tagMessage(reply,turn.chatPage); memoryLinks(reply,turn);
   }catch(err){
@@ -1133,7 +1132,6 @@ function openThread(quote,id=crypto.randomUUID(),turns=[]){
       Object.assign(turn,result);await storeTurn(turn);
       if(!threads.has(f))return;
       pending.remove();const msg=addMessage('assistant',result.answer,label,log,turn.id);
-      appendFigure(msg,turn.figure);
       saveNoteButton(msg,materialScope('selection',quote.from,quote),q,result.answer);
       f.previous.push({role:'user',content:(quotePrefix(firstQuote?quote:null)+quotePrefix(cited)+q).slice(0,12000)},{role:'assistant',content:result.answer.slice(0,12000)});
     }catch(err){

@@ -1,8 +1,13 @@
+// Older replies may still include scene data. Never display it or store it in a new turn.
+export function answerText(text){
+  return text.replace(/<figure3d>[\s\S]*?(?:<\/figure3d>|$)/gi,'').trimEnd();
+}
 export function visibleAnswer(text){
-  const marker='<figure3d>',at=text.indexOf(marker);
-  if(at>=0)return {text:text.slice(0,at).trimEnd(),phase:'figure'};
-  for(let n=1;n<marker.length;n++)if(text.endsWith(marker.slice(0,n)))return {text:text.slice(0,-n),phase:'answer'};
-  return {text,phase:'answer'};
+  const marker='<figure3d>',tail=text.slice(-marker.length).toLowerCase();
+  for(let n=1;n<marker.length;n++){
+    if(tail.endsWith(marker.slice(0,n)))return {text:answerText(text.slice(0,-n)),phase:'answer'};
+  }
+  return {text:answerText(text),phase:'answer'};
 }
 export async function readCompletionStream(response,onProgress=()=>{}){
   const reader=response.body.getReader(),decoder=new TextDecoder();

@@ -1,5 +1,5 @@
-import {bindModelChoices} from './model-choices.js?v=8';
-import {configureKey,copyConfiguredKey,forgetKey,hasKey,remembersKey} from './model-api.js?v=21';
+import {bindModelChoices} from './model-choices.js?v=9';
+import {configureKey,copyConfiguredKey,forgetKey,hasKey,remembersKey} from './model-api.js?v=22';
 import {modelServices,modelProfiles,modelProfile,normalizeProfile,normalizeBaseUrl,saveModelProfiles,modelSource,modelLabel} from './model-profiles.js?v=3';
 import {localGet,localSet} from './reader-storage.js';
 
