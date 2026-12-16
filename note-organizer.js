@@ -3,7 +3,7 @@ import {loadClips} from './note-clips.js?v=3';
 import {formatMessage} from './answer.js?v=7';
 import {localGet,localSet} from './reader-storage.js';
 
-export function bindOrganizer({editor,status,dialog,scope,storage,title,service,renderFigures,organizeFigures}) {
+export function bindOrganizer({editor,status,dialog,scope,storage,title,service,renderFigures,organizeFigures,onSaved}) {
   const el=id=>document.getElementById(id);
   const run=el('organizeNotes'), edit=el('editNotes'), undo=el('undoNotes'), preview=el('notesPreview');
   let generation=0;
@@ -33,7 +33,7 @@ export function bindOrganizer({editor,status,dialog,scope,storage,title,service,
     const key=storage(),old=localGet(key+'.beforeOrganize');
     if(old===null)return;
     if(!localSet(key,old)){status.textContent='存储空间不足，未能撤销。';return}
-    editor.value=old;
+    editor.value=old;onSaved?.();
     localStorage.removeItem(new URL('.',import.meta.url).pathname+':'+key+'.beforeOrganize');
     prepare();status.textContent='已恢复整理前的正文。';
   };
@@ -57,7 +57,7 @@ export function bindOrganizer({editor,status,dialog,scope,storage,title,service,
       if(token!==generation || scope()!==id || !dialog.open)return;
       if(editor.value!==before || localGet(key)!==persisted)throw Error('整理期间正文有修改，请重新整理。');
       if(!localSet(key+'.beforeOrganize',before) || !localSet(key,answer))throw Error('存储空间不足，请释放空间后重新整理。');
-      editor.value=answer;prepare();status.textContent='已整理并保存。';
+      editor.value=answer;onSaved?.();prepare();status.textContent='已整理并保存。';
     } catch(e){if(token===generation)status.textContent=e.message}
     finally {if(token===generation)run.disabled=false}
   };

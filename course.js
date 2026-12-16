@@ -2,18 +2,19 @@ import {bindRequestStats} from './request-stats.js';
 import {appendSavedFigure} from './figures/attach.js?v=6';
 import {bindModelProfiles} from './model-picker.js?v=4';
 import {providerKind} from './model-profiles.js';
-import {uploadShelf,shelfList} from './cloud-shelf.js?v=5';
+import {uploadShelf,shelfList,downloadShelf,courseParts} from './cloud-shelf.js?v=6';
+import {courseBackups,cloudOnly,sameStudyData} from './course-backup.js?v=1';
 import {slideLinkLayer} from './course-links.js';
 import {displayCourseFigures,organizeCourseFigures,describeSlide} from './course-note-figures.js?v=6';
-import {bindOrganizer} from './note-organizer.js?v=12';
+import {bindOrganizer} from './note-organizer.js?v=13';
 import {onFileDrop} from './file-drop.js';
 import {enableClipSelection,renderClips,saveClip} from './note-clips.js?v=5';
 import {slideTextLayer} from './slide-text.js';
 import './pane-divider.js';
 import {localGet, localSet} from './reader-storage.js';
 import {projects, newProject, projectRecords, addDeck, restoreSlideSelection, slideImage, setLearned, replaceDeckProgress, saveTurn} from './course-store.js?v=8';
-import {accountReady,canSyncProgress,loadProgress,saveProgress,onProgressResume,holdAnswer} from './account.js?v=7';
-import {exportCoursePack,importCoursePack} from './course-pack.js?v=5';
+import {api,paperSyncOwner,accountReady,canSyncProgress,loadProgress,saveProgress,onProgressResume,holdAnswer} from './account.js?v=7';
+import {exportCoursePack,importCoursePack} from './course-pack.js?v=6';
 import {courseContext, courseHistory, pageTurns, recallTurns} from './course-context.js?v=5';
 import {readSlides} from './course-import.js?v=pdfcompat1';
 import {formatMessage} from './answer.js?v=6';
@@ -93,7 +94,7 @@ function sync() {
   $('exportCourse').disabled = !project || importing;
   $('importCourse').disabled = importing;
   $('repairSelection').disabled=importing;
-  $('projects').disabled = importing || !projectList.length;
+  $('projects').disabled = importing || !(projectList.length || cloudOptions.length);
   $('addProject').disabled = importing;
   $('start').disabled = importing;
   $('deckBar').hidden = $('pageBar').hidden = !deck;
@@ -103,7 +104,7 @@ function sync() {
     $('emptyText').textContent = project ? '可以一次拖入或选择多份 PPTX 或 PDF，按课件逐页学习。' : '为这门课建一个项目，把每次上课的课件放在一起。';
     $('start').textContent = project ? '选择课件' : '新建课程项目';
   } else {
-    $('courseStats').textContent = project.name + '，共 ' + decks.length + ' 份课件';
+    backupStatus();
     $('count').textContent = $('page').max = deck.texts.length;
     $('page').value = page;
     $('prev').disabled = page <= 1;
@@ -209,7 +210,7 @@ async function selectProject(id) {
   project = projectList.find(p => p.id === id);
   clearSourceQuote();
   decks = []; turns = []; deck = undefined; ++view;
-  clearImage(); activity(''); $('question').value = ''; drawChat(); sync();
+  clearImage(false); activity(''); $('question').value = ''; drawChat(); sync();
   if (!project) return;
   localSet('course.activeProject',id);
   $('projects').value = id;
@@ -217,10 +218,11 @@ async function selectProject(id) {
   if (token !== projectVersion) return;
   decks = items; turns = chat; drawChat();
   await openDeck(localGet('course.deck.'+id));
+  if(token===projectVersion)matchBackup().catch(problem);
 }
 async function refreshProjects(id) {
   projectList = (await projects()).sort((a,b) => a.time-b.time);
-  $('projects').replaceChildren(...(projectList.length ? projectList.map(p => new Option(p.name,p.id)) : [new Option('选择课程项目','')]));
+  projectOptions();
   await selectProject(projectList.find(p => p.id === id)?.id || projectList[0]?.id);
 }
 function projectDialog() {
@@ -228,12 +230,91 @@ function projectDialog() {
   $('projectDialog').showModal(); $('projectName').focus();
 }
 $('addProject').onclick = projectDialog;
-async function saveCloudCourse(id) {
-  const {name,file}=await exportCoursePack(id);
-  await uploadShelf('course',name,file,p=>activity('正在保存云端课程 '+p));
+let cloudFiles=[],cloudOptions=[],cloudOwner=null;
+const backups=courseBackups({
+  owner:paperSyncOwner,read:localGet,write:localSet,
+  notify:id=>{if(id===project?.id)backupStatus();},
+  async upload(id,owner){
+    const {name,file}=await exportCoursePack(id);
+    await uploadShelf('course',name,file,null,owner);
+    return Date.now();
+  }
+});
+function backupStatus(){
+  if(!project){$('backupInfo').textContent='';return;}
+  const owner=paperSyncOwner(),item=backups.state(project.id);
+  let status='';
+  if(owner){
+    if(item?.owner!==owner)status='仅本机课程';
+    else if(backups.busy(project.id))status='正在备份课程…';
+    else if(item.error)status='课程未备份成功，可在「数据包」重试';
+    else if(item.dirty)status='课程待备份';
+    else if(item.saved)status='已开启云端备份';
+  }
+  $('courseStats').textContent=project.name+'，共 '+decks.length+' 份课件'+(status?'　'+status:'');
+  $('backupInfo').textContent=owner && item?.owner===owner ?
+    item.error || (item.dirty || !item.saved?'更改已保存在本机，等待云端备份。':'最近备份时间 '+new Date(item.saved).toLocaleString()) : '';
 }
+function projectOptions(){
+  cloudOptions=cloudOnly(projectList,cloudFiles);
+  const options=projectList.length?projectList.map(p=>new Option(p.name,p.id)):[new Option('选择课程项目','')];
+  $('projects').replaceChildren(...options,...cloudOptions.map(f=>new Option(f.name+'（云端）','cloud:'+f.revision)));
+  if(project)$('projects').value=project.id;
+  sync();
+}
+async function refreshCloud(){
+  await accountReady;
+  const owner=paperSyncOwner();
+  if(!owner)return;
+  const {files}=await api('/api/shelf/course');
+  if(owner!==paperSyncOwner())return;
+  cloudOwner=owner;cloudFiles=files;
+  projectOptions();
+  await matchBackup();
+}
+// Attach an existing local course only if the server has the same ordered page bytes.
+const matching=new Set();
+async function matchBackup(){
+  const owner=paperSyncOwner(),id=project?.id;
+  if(!id || !owner || owner!==cloudOwner || !decks.length || backups.state(id) || matching.has(id))return;
+  const name=project.name;
+  const candidates=cloudFiles.filter(f=>f.name===name);
+  if(!candidates.length)return;
+  matching.add(id);
+  try{
+    const {file}=await exportCoursePack(id);
+    const {parts,mediaStart}=await courseParts(file);
+    const media=parts.slice(mediaStart);
+    const match=candidates.find(f=>media.length && f.parts.length>media.length &&
+      media.every((hash,i)=>hash===f.parts[f.parts.length-media.length+i]));
+    if(!match || owner!==paperSyncOwner() || backups.state(id))return;
+    // Two people can have identical slides. Never link unrelated local notes by title or images alone.
+    const header=await downloadShelf({...match,parts:match.parts.slice(0,-media.length)});
+    if(owner!==paperSyncOwner() || backups.state(id))return;
+    const local=await file.slice(0,44+new DataView(await file.slice(0,44).arrayBuffer()).getUint32(8)).arrayBuffer();
+    if(sameStudyData(local,await header.arrayBuffer()))backups.bind(id,owner,match.saved);
+  }finally{matching.delete(id);}
+}
+function changed(id,owner=paperSyncOwner()){
+  try{backups.changed(id,owner);}catch(error){problem(error);}
+}
+async function saveCloudCourse(id,owner=paperSyncOwner()){
+  if(!owner || owner!==paperSyncOwner())throw Error('账号已切换，请重新打开云端书架。');
+  backups.bind(id,owner);
+  backups.changed(id,owner);
+  await backups.flush(id);
+  if(owner!==paperSyncOwner() || backups.state(id)?.dirty)throw Error('备份尚未完成。');
+}
+window.addEventListener('online',()=>{
+  backups.resume(projectList);refreshCloud().catch(problem);
+});
+window.addEventListener('yandu-account-changed',()=>{
+  cloudFiles=[];cloudOwner=null;projectOptions();
+  $('cloudCourses').replaceChildren();$('cloudSources').replaceChildren();
+  $('cloudSaveCourse').hidden=!project || !paperSyncOwner();
+});
 async function listCloudCourses(){
-  await shelfList($('cloudCourses'),'course',file=>transferCourse(file),activity);
+  await shelfList($('cloudCourses'),'course',(file,meta)=>transferCourse(file,meta),activity);
   await shelfList($('cloudSources'),'source',file=>{
     const link=document.createElement('a'), url=URL.createObjectURL(file);
     link.href=url;link.download=file.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
@@ -248,22 +329,30 @@ $('coursePack').onclick = async () => {
   await accountReady;
   $('cloudSaveCourse').hidden=!project || !canSyncProgress();
   listCloudCourses().catch(problem);
+  backupStatus();
   $('packScope').textContent = project ? '当前课程：'+project.name : '选择课程数据包可以恢复已有课程。';
   $('packDialog').showModal();
 };
 $('importCourse').onclick = () => $('coursePackFile').click();
-async function transferCourse(file) {
+async function transferCourse(file,cloudFile) {
+  const owner=paperSyncOwner();
   if (importing) return;
-  if (!file && decks.some(d=>Array.from(pending.keys()).some(key=>key.startsWith(d.id+'/')))) {
+  if (!file && !cloudFile && decks.some(d=>Array.from(pending.keys()).some(key=>key.startsWith(d.id+'/')))) {
     activity('当前课程还有问答正在生成，请在回复完成后导出。'); return;
   }
   importing=true; sync();
   try {
-    if (file) {
+    if (file || cloudFile) {
+      if(cloudFile && !file)file=await downloadShelf(cloudFile,p=>activity('正在恢复课程 '+p));
+      if(cloudFile && (!owner || owner!==paperSyncOwner()))throw Error('账号已切换，请重新打开云端书架。');
       activity('正在检查课程数据包…');
       const restored=await importCoursePack(file,name=>activity('已校验课件：'+name));
       // Opening a restored copy is not a page turn in the previous course.
-      clearImage();
+      clearImage(false);
+      if(owner && owner===paperSyncOwner()){
+        backups.bind(restored.id,owner,cloudFile?.saved);
+        if(!cloudFile)changed(restored.id,owner);
+      }
       await refreshProjects(restored.id);
       if ($('packDialog').open) $('packDialog').close();
       if (mobile.matches) $('side').hidden = true;
@@ -298,7 +387,13 @@ action('newProject','submit',async e => {
     if (files.length) await importFiles(files);
   } finally { $('newProject').inert = false; }
 });
-action('projects','change',() => selectProject($('projects').value));
+action('projects','change',async()=>{
+  const value=$('projects').value;
+  const file=cloudOptions.find(f=>'cloud:'+f.revision===value);
+  if(!file)return selectProject(value);
+  $('projects').value=project?.id || '';
+  if(cloudOwner && cloudOwner===paperSyncOwner())await transferCourse(null,file);
+});
 action('decks','change',() => openDeck($('decks').value));
 action('page','change',() => showPage($('page').value));
 action('prev','click',() => showPage(page-1));
@@ -401,13 +496,16 @@ action('repairFile','change',async ()=>{
     activity('正在补全 '+target.name+' 的文字位置和链接…');
     const pages=await readSlides(file,(n,total)=>activity('正在处理第 '+n+' / '+total+' 页'));
     await restoreSlideSelection(target,pages);
+    changed(target.project);
     if(deck?.id===target.id)await showPage(page);
     activity('已补全课件文字位置和链接，进度与问答保留。');
   } finally { importing=false;sync(); }
 });
 async function importFiles(files) {
   if (importing || !files.length || !project) return;
-  const target = project.id;
+  const target=project.id,uploadOwner=paperSyncOwner();
+  const linked=backups.state(target);
+  if(linked && uploadOwner && linked.owner!==uploadOwner)throw Error('这门课已关联其他账号，请切回原账号后导入。');
   importing = true; sync();
   const errors = [];
   let first, restored=0, added=0;
@@ -416,8 +514,8 @@ async function importFiles(files) {
       try {
         activity('正在打开 ' + file.name + '…');
         const pages = await readSlides(file,(n,total) => activity('正在读取 ' + file.name + '，第 ' + n + ' / ' + total + ' 页'));
-        if (canSyncProgress()) {
-          try { await uploadShelf('source',file.name,file,p=>activity('正在保存原文件 '+p)); }
+        if (uploadOwner && uploadOwner===paperSyncOwner()) {
+          try { await uploadShelf('source',file.name,file,p=>activity('正在保存原文件 '+p),uploadOwner); }
           catch(err) {errors.push(file.name+' 云端原文件保存失败：'+err.message);}
         }
         const same=decks.filter(d=>d.name===file.name && d.texts.length===pages.length && d.texts.every((text,i)=>text===pages[i].text));
@@ -433,8 +531,8 @@ async function importFiles(files) {
       } catch(err) { errors.push(file.name + '：' + (err.name === 'QuotaExceededError' ? '浏览器存储空间不足。' : err.message)); }
     }
     if (first) await openDeck(first,first===deck?.id?page:undefined);
-    if (first && canSyncProgress()) {
-      try {await saveCloudCourse(target);} catch(err){errors.push('云端课程保存失败：'+err.message);}
+    if (first && uploadOwner) {
+      try {await saveCloudCourse(target,uploadOwner);} catch(err){errors.push('云端课程保存失败：'+err.message);}
     }
     activity([added && '已导入 '+added+' 份课件。', restored && '已为 '+restored+' 份已有课件补全文字位置和链接。', ...errors].filter(Boolean).join('　'));
   } finally { importing = false; sync(); }
@@ -487,6 +585,7 @@ action('saveSlide','click',()=>{
   const {deck,page}=currentImage;
   saveClip('course:'+project.id,{turn:'source/'+deck.id+'/'+page,role:4,offset:0,time:0,
     order:deck.time,book:deck.name,page,text:deck.texts[page-1]});
+  changed(project.id);
   activity('第 '+page+' 页已存入课程笔记的「原始摘录」。');
 });
 async function renderSlideClip(item,clip) {
@@ -504,6 +603,7 @@ async function renderSlideClip(item,clip) {
 }
 
 const prepareNotes = bindOrganizer({
+  onSaved:()=>changed(project.id),
   renderFigures:(target,writing,clips,format)=>displayCourseFigures(target,writing,clips,format,renderSlideClip),
   organizeFigures:args=>organizeCourseFigures({...args,describe:(clip,config)=>describeSlide(clip,config,
     decks.find(d=>d.id===clip.turn.split('/')[1]),async(id,n)=>{
@@ -521,15 +621,16 @@ $('courseNotes').onclick=()=>{
   prepareNotes(); $('courseNotesDialog').showModal();
 };
 $('courseWriting').oninput=()=>{
-  $('courseSave').textContent=localSet('course.writing.'+project.id,$('courseWriting').value) ?
-    '已保存在此浏览器。' : '笔记尚未保存，请检查浏览器存储空间。';
+  const saved=localSet('course.writing.'+project.id,$('courseWriting').value);
+  if(saved)changed(project.id);
+  $('courseSave').textContent=saved?'已保存在此浏览器。':'笔记尚未保存，请检查浏览器存储空间。';
 };
 enableClipSelection(article=>{
   const turn=turns.find(t=>t.id===article.dataset.turnId && t.project===project?.id);
   const item=turn && decks.find(d=>d.id===turn.deck);
   return item && {scope:'course:'+turn.project,clip:{turn:turn.id,time:turn.time,order:item.time,
     book:item.name,page:turn.page,role:Number(article.classList.contains('assistant'))}};
-},()=>activity('已写入课程笔记。'),activity,body=>{
+},()=>{changed(project.id);activity('已写入课程笔记。');},activity,body=>{
   if (!currentImage || !body.closest('#reading') || (body.id==='plainBody' && !deck.texts[page-1].trim()))return;
   return {scope:'course:'+project.id,clip:{turn:'source/'+deck.id+'/'+page,time:0,order:deck.time,book:deck.name,page,role:2}};
 },clip=>{
@@ -576,6 +677,7 @@ action('composer','submit', async e => {
   const question = $('question').value.trim();
   if (!question || !project || !deck || !currentImage || pending.has(chatKey())) return;
   if (!hasKey(provider)) { await settings(); return; }
+  const requestOwner=paperSyncOwner();
   const owner = project, id = owner.id, service = provider, image = withImage() ? currentImage.blob : null;
   const quote = sourceQuote?.project===id && sourceQuote.deck===deck.id && sourceQuote.page===page ? sourceQuote.text : null;
   const turn = {id:crypto.randomUUID(), project:id, deck:deck.id, name:deck.name, page, question,
@@ -609,6 +711,7 @@ action('composer','submit', async e => {
       Object.assign(turn,result);
     } catch(err) { turn.error = err.message; }
     await saveTurn(turn);
+    changed(id,requestOwner);
     const updated = await projectRecords('turns',id);
     if (project?.id === id) { turns = updated; drawChat(); }
   } finally { pending.delete(key); sync();release(); }
@@ -646,4 +749,5 @@ async function syncExistingDecks() {
 }
 Promise.all([keyLoad,refreshProjects(localGet('course.activeProject'))]).then(()=>{
   sync();syncExistingDecks().catch(problem);
+  backups.resume(projectList);refreshCloud().catch(problem);
 }).catch(problem);

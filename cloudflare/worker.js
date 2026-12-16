@@ -116,7 +116,7 @@ async function handle(request, env) {
   if (path.startsWith('/api/shelf/')) {
     if (!user) return error('请先登录。',401);
     if (!user.can_sync) return error('此账号没有云端书架权限。',403);
-    return shelfRequest(request,env.DB,user.id,path,reply);
+    return shelfRequest(request,env.DB,user.id,path,reply,env.FILES);
   }
   const progress = /^\/api\/progress\/(paper|course)\/([0-9a-f]{64})$/.exec(path);
   if (progress && (request.method === 'GET' || request.method === 'PUT')) {

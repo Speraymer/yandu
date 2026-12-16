@@ -12,6 +12,11 @@
       "binding": "DB",
       "database_name": "yandu-progress",
       "database_id": "9e0aac72-da0d-4794-9eca-8ecdfc41aa7f"
+    },
+    {
+      "binding": "FILES",
+      "database_name": "yandu-files",
+      "database_id": "0f0bb020-b2e8-4a78-8168-734edc663ac2"
     }
   ]
 }

@@ -25,9 +25,9 @@ export async function exportCoursePack(id,report) {
   const {project,decks,turns,pages} = await courseSnapshot(id);
   check(project,'找不到要导出的课程。');
   const data = {name:project.name,active:localGet('course.deck.'+id) || decks[0]?.id || null,
+    decks:[],turns:[],
     writing:localGet('course.writing.'+id) || '',
-    clips:loadClips('course:'+id).map(({turn,role,page,offset,text})=>({turn,role,page,offset,text})),
-    decks:[],turns:[]};
+    clips:loadClips('course:'+id).map(({turn,role,page,offset,text})=>({turn,role,page,offset,text}))};
   const positions = decks.map(deck=>Number(localGet('course.page.'+deck.id)) || 1);
   const images = [];
   for (const [index,deck] of decks.entries()) {
